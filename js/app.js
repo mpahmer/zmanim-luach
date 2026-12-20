@@ -324,7 +324,8 @@
     function pickDate() {
       var topLevel = false;
       try { topLevel = window.self === window.top; } catch (e) { topLevel = false; }
-      if (topLevel && typeof picker.showPicker === 'function' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      // Android's own date picker is used in the installed app; everywhere else (iPhone included) our own one.
+      if (topLevel && typeof picker.showPicker === 'function' && /Android/i.test(navigator.userAgent)) {
         try { picker.showPicker(); return; } catch (e) { /* fall back to our own */ }
       }
       openDatePicker(ymd, todayThere, go);
