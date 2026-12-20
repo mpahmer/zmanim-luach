@@ -1324,7 +1324,7 @@
     if (!view.bm) view.bm = loadBM();
     host.textContent = '';
     host.appendChild(h('h1', { class: 'plain' }, titleNodes('Bar mitzvah (בר מצוה)')));
-    host.appendChild(h('p', { class: 'lead', text: 'Enter his date of birth to find the Hebrew date he turns 13 and the parsha of his Shabbat.' }));
+    host.appendChild(h('p', { class: 'lead', text: 'Enter when and where he was born to find the Hebrew date he turns 13 and the parsha of his Shabbat.' }));
 
     var date = h('input', { type: 'date', id: 'bm-date', min: '1900-01-01', max: '2200-12-31', value: view.bm.date || '', 'aria-describedby': 'bm-sun' });
     function choose(night) { view.bm.night = night; saveBM(); paintChoice(); update(true); }
@@ -1337,8 +1337,67 @@
       nightBtn.setAttribute('aria-checked', view.bm.night === true ? 'true' : 'false');
     }
     var sun = h('p', { class: 'bm-sun', id: 'bm-sun' });
+
+    // Where he was born: its sunset and nightfall that day, on its own clock, help decide day or night.
+    var placeQ = h('input', { type: 'search', id: 'bm-place-q', placeholder: 'Town or city', autocomplete: 'off', autocapitalize: 'words', 'aria-labelledby': 'bm-where-q' });
+    var placeList = h('ul', { class: 'results bm-place-results', id: 'bm-place-results' });
+    var placeBox = h('div', { class: 'bm-place' });
+    var placeToken = 0, placeTimer = null;
+    function choosePlace(place) {
+      view.bm.place = { name: place.name, lat: place.lat, lon: place.lon, tz: place.tz, elev: place.elev || 0, region: place.region || '', cc: place.cc || '' };
+      saveBM(); placeQ.value = ''; placeList.textContent = ''; paintPlace(); update(false);
+    }
+    function placeResults() {
+      var q = placeQ.value, mine = ++placeToken;
+      placeList.textContent = '';
+      if (keyOf(q).length < 2) return;
+      if (!places.tiers[1]) {
+        placeList.appendChild(h('li', { class: 'note', text: places.failed ? 'The list of places did not load. Check the connection, then type again.' : 'Loading the list of places…' }));
+        if (!places.failed) loadTier(1).then(function () { if (mine === placeToken) placeResults(); });
+        return;
+      }
+      var found = searchPlaces(q).slice(0, 6);
+      found.forEach(function (hit) {
+        var place = placeFromRow(hit.row);
+        placeList.appendChild(placeButton(place, hit.alt ? matchedAlias(hit.row, q) : null, function () { choosePlace(place); }));
+      });
+      if (!found.length) placeList.appendChild(h('li', { class: 'note', text: places.tiers[2] ? 'No town by that name. Try another spelling, or the nearest larger town.' : 'Nothing among the larger towns.' }));
+      if (!places.tiers[2]) {
+        placeList.appendChild(h('li', null, h('button', { class: 'chip-btn', type: 'button', text: 'Search smaller towns too', onclick: function (ev) {
+          ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'Loading smaller towns…';
+          loadTier(2).then(placeResults);
+        } })));
+      }
+    }
+    placeQ.addEventListener('input', function () { places.failed = false; clearTimeout(placeTimer); placeTimer = setTimeout(placeResults, 140); });
+    placeQ.addEventListener('focus', function () { loadTier(1); });
+    function paintPlace() {
+      placeBox.textContent = '';
+      var chosen = view.bm.place;
+      if (chosen) {
+        placeBox.appendChild(h('div', { class: 'bm-place-chosen' },
+          svgNode('<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>'),
+          h('span', { class: 'bm-place-text' }, h('b', { text: chosen.name }), h('span', { text: placeSub(chosen) || chosen.lat.toFixed(3) + ', ' + chosen.lon.toFixed(3) })),
+          h('button', { class: 'chip-btn', type: 'button', id: 'bm-place-change', text: 'Change', onclick: function () {
+            view.bm.place = null; saveBM(); paintPlace(); update(false); placeQ.focus();
+          } })));
+        return;
+      }
+      placeBox.appendChild(h('div', { class: 'search' }, placeQ));
+      placeBox.appendChild(placeList);
+      var quick = [state.home].concat(state.saved).filter(function (p, i, all) {
+        return all.findIndex(function (q) { return samePlace(p, q); }) === i;
+      }).slice(0, 4);
+      placeBox.appendChild(h('div', { class: 'bm-quick' }, h('span', { text: 'Or:' }), quick.map(function (p) {
+        return h('button', { class: 'chip-btn', type: 'button', text: p.name, onclick: function () { choosePlace(p); } });
+      })));
+    }
+    paintPlace();
+
     host.appendChild(h('div', { class: 'bm-form' },
       h('label', { class: 'field bm-date' }, 'Date of birth', date),
+      h('p', { class: 'bm-q', id: 'bm-where-q', text: 'Where was he born?' }),
+      placeBox,
       h('p', { class: 'bm-q', id: 'bm-q', text: 'Was he born during the day or at night?' }),
       h('div', { class: 'bm-seg', role: 'radiogroup', 'aria-labelledby': 'bm-q' }, dayBtn, nightBtn),
       h('p', { class: 'bm-help' }, svgNode('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>'),
@@ -1365,12 +1424,19 @@
           h('p', { text: 'The Hebrew date he turns 13 and his parsha will appear here.' })));
         return;
       }
-      var loc = state.home, items = E.computeDay(loc, birth, state.settings).items;
-      var ss = items.filter(function (i) { return i.id === 'sunset'; })[0], nf = items.filter(function (i) { return i.id === 'nightfall'; })[0];
-      if (ss && E.isTime(ss.time)) {
-        sun.appendChild(document.createTextNode('On ' + fullDate(birth) + ' in ' + loc.name + ', sunset was at ' + timeText(ss.time, loc.tz) +
-          (nf && E.isTime(nf.time) ? ' and nightfall at ' + timeText(nf.time, loc.tz) : '') + '. '));
-        sun.appendChild(h('span', { class: 'bm-twilight', text: 'Born between the two? Ask your rabbi which day counts.' }));
+      var loc = state.home, bornAt = view.bm.place;
+      if (bornAt) {
+        var items = E.computeDay(bornAt, birth, state.settings).items;
+        var ss = items.filter(function (i) { return i.id === 'sunset'; })[0], nf = items.filter(function (i) { return i.id === 'nightfall'; })[0];
+        if (ss && E.isTime(ss.time)) {
+          sun.appendChild(document.createTextNode('On ' + fullDate(birth) + ' in ' + bornAt.name + ', sunset was at ' + timeText(ss.time, bornAt.tz) +
+            (nf && E.isTime(nf.time) ? ' and nightfall at ' + timeText(nf.time, bornAt.tz) : '') + ', on the local clock. '));
+          sun.appendChild(h('span', { class: 'bm-twilight', text: 'Born between the two? Ask your rabbi which day counts.' }));
+        } else {
+          sun.appendChild(document.createTextNode('The sun did not set in ' + bornAt.name + ' on ' + fullDate(birth) + '. Ask your rabbi which day counts.'));
+        }
+      } else {
+        sun.appendChild(document.createTextNode('Choose where he was born to see that day’s sunset there.'));
       }
       if (view.bm.night !== true && view.bm.night !== false) {
         results.appendChild(h('div', { class: 'bm-empty' }, h('span', { class: 'bm-empty-star', 'aria-hidden': 'true' }),
@@ -1439,7 +1505,7 @@
       results.appendChild(h('section', { class: 'bm-card bm-born', style: '--i:2' },
         h('p', { class: 'bm-label', text: 'Born' }),
         h('p', { class: 'bm-born-he', lang: 'he', text: r.born.hebrew }),
-        h('p', { class: 'bm-sub', text: r.born.text + ' · ' + fullDate(birth) + (view.bm.night ? ', at night' : ', during the day') })));
+        h('p', { class: 'bm-sub', text: r.born.text + ' · ' + fullDate(birth) + (view.bm.night ? ', at night' : ', during the day') + (view.bm.place ? ' · ' + view.bm.place.name : '') })));
       if (r.rule && BM_RULES[r.rule]) results.appendChild(h('p', { class: 'bm-rule', style: '--i:3', text: BM_RULES[r.rule](r) }));
       if (animate && hero.scrollIntoView) {
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
