@@ -43,7 +43,7 @@
   // value matches the setting is used; `fallback` names the value used for anything else.
   var ZMANIM = {
     hour: {
-      title: 'Seasonal hour', fallback: 'GRA', duration: true,
+      title: 'Seasonal hour (שעה זמנית)', fallback: 'GRA', duration: true,
       choices: [
         ['GRA', W.gra, 'getShaahZmanisGra']
       ]
@@ -74,25 +74,25 @@
       ]
     },
     shema: {
-      title: 'Latest shema', fallback: 'GRA',
+      title: 'Latest shema (סוף זמן קריאת שמע)', fallback: 'GRA',
       choices: [
         ['GRA', W.gra, 'getSofZmanShmaGRA']
       ]
     },
     prayers: {
-      title: 'Latest morning prayers', fallback: 'GRA',
+      title: 'Latest morning prayers (סוף זמן תפילה)', fallback: 'GRA',
       choices: [
         ['GRA', W.gra, 'getSofZmanTfilaGRA']
       ]
     },
     midday: {
-      title: 'Midday', fallback: '',
+      title: 'Midday (חצות היום)', fallback: '',
       choices: [
         ['', 'Solar noon', 'getChatzos']
       ]
     },
     earliest_mincha: {
-      title: 'Earliest afternoon prayers', fallback: 'later',
+      title: 'Earliest afternoon prayers (מנחה גדולה)', fallback: 'later',
       choices: [
         ['later', 'Whichever is later', '@afterMidday'],
         ['half_hour', 'Half a seasonal hour after midday', '@afterMidday'],
@@ -100,7 +100,7 @@
       ]
     },
     mincha: {
-      title: 'Afternoon prayers', fallback: '',
+      title: 'Afternoon prayers (מנחה קטנה)', fallback: '',
       choices: [
         ['AT', W.ateret, 'getMinchaKetanaAteretTorah'],
         ['baal_hatanya', W.tanya, 'getMinchaKetanaBaalHatanya'],
@@ -112,33 +112,33 @@
       ]
     },
     plug_hamincha: {
-      title: 'Plag haMincha', fallback: 'GRA',
+      title: 'Plag haMincha (פלג המנחה)', fallback: 'GRA',
       choices: [
         ['GRA', W.gra, 'getPlagHamincha']
       ]
     },
     sunset: {
-      title: 'Sunset', fallback: 'sea',
+      title: 'Sunset (שקיעת החמה)', fallback: 'sea',
       choices: [
         ['sea', 'At sea level', '@sunset'],
         ['elevation', 'Adjusted for elevation', '@sunset']
       ]
     },
     nightfall: {
-      title: 'Nightfall', fallback: '4.42',
+      title: 'Nightfall (צאת הכוכבים)', fallback: '4.42',
       choices: [
         ['4.37', below('4.37'), '@degreesAfterSunset'],
         ['4.42', below('4.42'), '@degreesAfterSunset']
       ]
     },
     midnight: {
-      title: 'Midnight', fallback: '',
+      title: 'Midnight (חצות הלילה)', fallback: '',
       choices: [
         ['', 'Solar midnight', '@midnight']
       ]
     },
     eat_chametz: {
-      title: 'Latest time to eat chametz', fallback: 'GRA',
+      title: 'Latest time to eat chametz (סוף זמן אכילת חמץ)', fallback: 'GRA',
       choices: [
         ['baal_hatanya', W.tanya, 'getSofZmanAchilasChametzBaalHatanya'],
         ['GRA', W.gra, 'getSofZmanAchilasChametzGRA'],
@@ -148,7 +148,7 @@
       ]
     },
     burn_chametz: {
-      title: 'Latest time to burn chametz', titleShabbat: 'Latest time to destroy chametz', fallback: 'GRA',
+      title: 'Latest time to burn chametz (סוף זמן ביעור חמץ)', titleShabbat: 'Latest time to destroy chametz (סוף זמן ביעור חמץ)', fallback: 'GRA',
       choices: [
         ['baal_hatanya', W.tanya, 'getSofZmanBiurChametzBaalHatanya'],
         ['GRA', W.gra, 'getSofZmanBiurChametzGRA'],
@@ -158,7 +158,7 @@
       ]
     },
     levana_earliest: {
-      title: 'Earliest sanctification of the new moon (קידוש לבנה)', fallback: '',
+      title: 'Earliest kiddush levana (תחילת זמן קידוש לבנה)', fallback: '',
       choices: [
         ['', '3 days after the new moon', 'getTchilasZmanKidushLevana3Days'],
         ['7', '7 days after the new moon', 'getTchilasZmanKidushLevana7Days'],
@@ -166,7 +166,7 @@
       ]
     },
     levana_latest: {
-      title: 'Latest sanctification of the new moon (קידוש לבנה)', fallback: 'half',
+      title: 'Latest kiddush levana (סוף זמן קידוש לבנה)', fallback: 'half',
       choices: [
         ['half', 'Halfway between new moons', 'getSofZmanKidushLevanaBetweenMoldos'],
         ['15', '15 days after the new moon', 'getSofZmanKidushLevana15Days'],
@@ -177,13 +177,15 @@
 
   // Titles of the rows that have no choice list of their own.
   var TITLES = {
-    candles: 'Candle lighting',
-    chanukah: 'Chanukah candle lighting',
-    shabbath_ends: 'Shabbat ends',
-    festival_ends: 'Chag ends',
-    fast_begins: 'Fast begins',
-    fast_ends: 'Fast ends',
-    molad: 'Birth of new moon (מולד)'
+    candles: 'Candle lighting (הדלקת נרות)',
+    chanukah: 'Chanukah candle lighting (הדלקת נרות חנוכה)',
+    shabbath_ends: 'Shabbat ends (צאת השבת)',
+    festival_ends: 'Chag ends (צאת החג)',
+    shabbath_festival_ends: 'Shabbat and chag end (צאת שבת ויום טוב)',
+    yom_kippur_ends: 'Yom Kippur ends (צאת יום הכיפורים)',
+    fast_begins: 'Fast begins (תחילת הצום)',
+    fast_ends: 'Fast ends (סוף הצום)',
+    molad: 'Molad, birth of the new moon (מולד)'
   };
 
   // Simple pick-one settings that are not a zman of their own.

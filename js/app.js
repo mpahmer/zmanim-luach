@@ -178,6 +178,13 @@
     return 'night';
   }
 
+  // A title such as "Latest shema (סוף זמן קריאת שמע)": the Hebrew name is kept together on one line.
+  function titleNodes(title) {
+    var m = /^(.*) \(([^()]*[\u0590-\u05FF][^()]*)\)$/.exec(title || '');
+    if (!m) return [document.createTextNode(title || '')];
+    return [document.createTextNode(m[1] + ' '), h('span', { class: 'he-name', lang: 'he', text: '(' + m[2] + ')' })];
+  }
+
   function rowFor(item, loc, ymd, extraClass, sun) {
     return h('li', null, h('button', {
       class: rowClass(item) + (extraClass || '') + (hasChoice(item) ? '' : ' row-fixed'), type: 'button', 'data-order': String(item.order),
@@ -187,7 +194,7 @@
       }
     },
     h('span', { class: 'row-dot ' + phaseAt(item.time, sun), 'aria-hidden': 'true' }),
-    h('span', { class: 'row-title', text: item.title }),
+    h('span', { class: 'row-title' }, titleNodes(item.title)),
     h('span', { class: 'row-time' }, timeNode(item.time, loc.tz)),
     h('span', { class: 'row-sum', text: item.summary })));
   }
@@ -354,7 +361,7 @@
           if (hasChoice(hourItem)) openOpinions('hour', loc, ymd); else openInfo(hourItem, loc, basisOf(hourItem));
         } },
         h('span', { class: 'row-dot hour', 'aria-hidden': 'true' }),
-        h('span', { class: 'row-title', text: day.hour.title }),
+        h('span', { class: 'row-title' }, titleNodes(day.hour.title)),
         h('span', { class: 'row-time', text: E.formatLength(day.hour.length, state.settings) }),
         h('span', { class: 'row-sum', text: day.hour.summary }))));
     }
@@ -1010,7 +1017,7 @@
       var why = {
         fast_ends: 'A fast ends at nightfall',
         shabbath_ends: 'Shabbat ends at nightfall (tzeit)',
-        festival_ends: item.title === 'Yom Kippur ends' ? 'Yom Kippur ends at nightfall (tzeit)' : 'The chag ends at nightfall (tzeit)',
+        festival_ends: /^Yom Kippur/.test(item.title) ? 'Yom Kippur ends at nightfall (tzeit)' : 'The chag ends at nightfall (tzeit)',
         candles: /Chanukah/.test(item.title) ? 'Chanukah candles are lit at nightfall' : 'Candles for the next day of chag are lit once it is night'
       }[item.id] || item.title + ' is at nightfall';
       if (item.id === 'candles' && /after Shabbat/.test(item.summary || '')) why = 'Chanukah candles are lit once Shabbat ends at nightfall';

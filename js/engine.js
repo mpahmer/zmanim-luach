@@ -343,10 +343,10 @@
     var shabbathEnds = { time: isTime(nightfall.time) ? nightfall.time + 1 : null, summary: 'At nightfall · ' + nightfall.summary };
     if (isTime(shabbathEnds.time)) {
       if (dayOfWeek === SATURDAY) {
-        add('shabbath_ends', todayFestival && !tomorrowHoly ? 'Shabbat and chag end' : TITLES.shabbath_ends,
+        add('shabbath_ends', todayFestival && !tomorrowHoly ? TITLES.shabbath_festival_ends : TITLES.shabbath_ends,
           shabbathEnds.summary, shabbathEnds.time, 1, { kind: 'holy', setting: 'nightfall' });
       } else if (todayFestival && !tomorrowHoly) {
-        add('festival_ends', jToday.getYomTovIndex() === JC.YOM_KIPPUR ? 'Yom Kippur ends' : TITLES.festival_ends,
+        add('festival_ends', jToday.getYomTovIndex() === JC.YOM_KIPPUR ? TITLES.yom_kippur_ends : TITLES.festival_ends,
           shabbathEnds.summary, shabbathEnds.time, 1, { kind: 'holy', setting: 'nightfall' });
       }
     }
