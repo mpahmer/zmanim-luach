@@ -413,10 +413,16 @@
     if (phase !== live.phase) { live.card.className = 'sky sky-' + phase; live.phase = phase; }
     if (!item || !live.parts) { if (live.box) live.box.hidden = true; return; }
     live.box.hidden = false;
-    live.parts.title.textContent = item.title + (fromTomorrow ? ' (tomorrow)' : '');
-    live.parts.time.textContent = '';
-    timeNode(item.time, live.loc.tz).forEach(function (n) { if (n) live.parts.time.appendChild(n); });
-    live.parts.wait.textContent = countdown(item.time - now);
+    var key = item.id + '|' + item.time;
+    if (live.shown !== key) {  // rebuilt only when the next time changes, not every second
+      live.shown = key;
+      live.parts.title.textContent = '';
+      titleNodes(item.title).forEach(function (n) { live.parts.title.appendChild(n); });
+      live.parts.time.textContent = '';
+      timeNode(item.time, live.loc.tz).forEach(function (n) { if (n) live.parts.time.appendChild(n); });
+    }
+    var wait = (fromTomorrow ? 'Tomorrow · ' : '') + countdown(item.time - now);
+    if (live.parts.wait.textContent !== wait) live.parts.wait.textContent = wait;
   }
 
   function chevron(dir) {
@@ -592,7 +598,7 @@
         var button = h('button', { class: 'agenda-day ' + kind, type: 'button', onclick: function () { view.picked = entry.ymd; render(); $('main').scrollTop = 0; } },
           h('b', { text: shortDate(entry.ymd) + (names.length ? ' · ' + names.join(' · ') : '') }));
         entry.rows.forEach(function (item) {
-          button.appendChild(h('span', { class: 'agenda-row' }, h('span', { text: item.title }), h('span', { class: 't', text: timeText(item.time, loc.tz) })));
+          button.appendChild(h('span', { class: 'agenda-row' }, h('span', null, titleNodes(item.title)), h('span', { class: 't', text: timeText(item.time, loc.tz) })));
         });
         agenda.appendChild(button);
       });
@@ -641,7 +647,8 @@
   function searchPlaces(query) {
     var q = keyOf(query), found = [];
     if (q.length < 2) return found;
-    var ql = looseOf(q);
+    // The loose spelling is only trusted when folding left most of the letters ("zzzzqq" folds to "zk", which matches anything).
+    var ql = looseOf(q), looseOk = ql.length >= 2 && ql.length * 2 >= q.length;
     [1, 2].forEach(function (n) {
       var tier = places.tiers[n];
       if (!tier) return;
@@ -649,10 +656,10 @@
       for (var i = 0; i < tier.rows.length; i++) {
         var k = tier.keys[i], score = -1, alt = null;
         if (k.lastIndexOf(q, 0) === 0) score = k.length === q.length ? 0 : 1;
-        else if (tier.loose[i].lastIndexOf(ql, 0) === 0) score = 2;
+        else if (looseOk && tier.loose[i].lastIndexOf(ql, 0) === 0) score = 2;
         else if (tier.alts[i] && ('|' + tier.alts[i]).indexOf('|' + q) >= 0) { score = 3; alt = true; }
         else if (q.length >= 3 && k.indexOf(q) > 0) score = 4;
-        else if (ql.length >= 4 && tier.loose[i].indexOf(ql) > 0) score = 5;
+        else if (looseOk && ql.length >= 4 && tier.loose[i].indexOf(ql) > 0) score = 5;
         if (score < 0) continue;
         // Places the Halachic Times app itself lists (they carry an elevation) come first among equals.
         found.push({ row: tier.rows[i], score: score, rank: (tier.rows[i][6] !== '' ? 0 : 1), order: (n - 1) * 1e6 + i, alt: alt });
@@ -882,7 +889,8 @@
 
   var sheetRefresh = null;
   function openSheet(title, build) {
-    $('sheet-title').textContent = title;
+    $('sheet-title').textContent = '';
+    titleNodes(title).forEach(function (n) { $('sheet-title').appendChild(n); });
     sheetRefresh = function () { var body = $('sheet-body'), top = body.scrollTop; body.textContent = ''; build(body); body.scrollTop = top; };
     $('sheet').hidden = false;
     sheetRefresh();
@@ -913,7 +921,7 @@
       for (var i = 0; i < E.weekdayOf(first); i++) grid.appendChild(h('span'));
       var count = E.daysInMonth(view.y, view.m);
       for (var d = 1; d <= count; d++) (function (day) {
-        var cls = 'dp-day' + (E.sameYMD(day, today) ? ' today' : '') + (E.sameYMD(day, current) ? ' picked' : '') + (E.weekdayOf(day) === 6 ? ' shab' : '');
+        var cls = 'dp-day' + (E.sameYMD(day, today) ? ' dp-today' : '') + (E.sameYMD(day, current) ? ' dp-picked' : '') + (E.weekdayOf(day) === 6 ? ' dp-shab' : '');
         grid.appendChild(h('button', { class: cls, type: 'button', text: String(day.d), 'aria-label': longDate(day) + ' ' + day.y,
           'aria-current': E.sameYMD(day, current) ? 'date' : null, onclick: function () { closeSheet(); onPick(day); } }));
       })({ y: view.y, m: view.m, d: d });
@@ -965,7 +973,7 @@
     var line = lineWith(item.id, loc, ymd, {});
     return h('div', { class: 'sheet-now' },
       h('span', { text: longDate(ymd) + ' in ' + loc.name }),
-      h('b', null, (line || item).title + ' ', h('span', { class: 'pick-time' }, timeNode((line || item).time, loc.tz))));
+      h('b', null, h('span', null, titleNodes((line || item).title)), h('span', { class: 'pick-time' }, timeNode((line || item).time, loc.tz))));
   }
 
   // A line that has no opinion list of its own: fast and Shabbat ends and candle lighting have their own settings,
@@ -1036,7 +1044,7 @@
   var infoLayer = null;
   function openInfo(item, loc, basis) {
     closeInfo();
-    var head = h('div', { class: 'info-head' }, h('b', { text: item.title }),
+    var head = h('div', { class: 'info-head' }, h('b', null, titleNodes(item.title)),
       item.lengthText ? h('span', { class: 'pick-time', text: item.lengthText }) : h('span', { class: 'pick-time' }, timeNode(item.time, loc.tz)));
     var card = h('div', { class: 'info-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': item.title, tabindex: '-1' }, head);
     if (basis.based) card.appendChild(h('p', { class: 'info-based' }, h('span', { text: 'Based on' }), document.createTextNode(basis.based)));
@@ -1163,12 +1171,10 @@
             h('button', { class: 'place-btn', type: 'button', 'aria-label': 'Switch to ' + place.name, onclick: function () { switchTo(place, false); } },
               h('b', { text: place.name }),
               h('span', { text: [current ? 'Showing now' : '', placeSub(place)].filter(Boolean).join(' · ') || place.lat.toFixed(3) + ', ' + place.lon.toFixed(3) }),
-              h('span', { class: 'next-up', text: nextAt(place) })),
-            h('button', { class: 'fav-look', type: 'button', 'aria-label': 'Look at ' + place.name + ' without switching', text: 'Look',
-              onclick: function () { closeSheet(); pickLookup(place); if (location.hash !== '#lookup') location.hash = '#lookup'; } })));
+              h('span', { class: 'next-up', text: nextAt(place) }))));
         });
         body.appendChild(list);
-        body.appendChild(h('p', { text: 'Tap a place to switch to it. Look shows its zmanim without switching.' }));
+        body.appendChild(h('p', { text: 'Tap a place to switch to it. To see a place’s zmanim without switching, use the Any place page.' }));
       }
 
       var actions = h('div', { class: 'sheet-actions' });
@@ -1199,7 +1205,11 @@
 
       section('candles', 'Shabbat, chag and fasts');
       body.appendChild(numberField('Candle lighting: minutes before sunset', 'set-candles', s.candles, 60, setting('candles')));
-      body.appendChild(h('p', { text: 'Shabbat, chag and Yom Kippur end at nightfall, and Chanukah candles are lit at nightfall (on Friday, before the Shabbat candles; after Shabbat, once it ends). A fast day begins at dawn, Tisha B’Av at sunset and Yom Kippur at candle lighting; fasts end at nightfall. Dawn, sunset and nightfall follow the opinions below.' }));
+      body.appendChild(h('ul', { class: 'set-facts' },
+        h('li', { text: 'Shabbat, chag and Yom Kippur end at nightfall.' }),
+        h('li', { text: 'Chanukah candles are lit at nightfall: on Friday before the Shabbat candles, after Shabbat once it ends.' }),
+        h('li', { text: 'Fasts begin at dawn (Tisha B’Av at sunset, Yom Kippur at candle lighting) and end at nightfall.' }),
+        h('li', { text: 'Dawn, sunset and nightfall follow the opinions below.' })));
 
       section('show', 'How times are shown');
       body.appendChild(extra('clock'));
@@ -1557,6 +1567,14 @@
     head.addEventListener('pointerup', end);
     head.addEventListener('pointercancel', end);
   }
+
+  // The web fonts were requested without holding up the first screen; switch them on once they arrive.
+  (function () {
+    var link = document.getElementById('web-fonts');
+    if (!link) return;
+    if (link.sheet) link.media = 'all';
+    else link.addEventListener('load', function () { link.media = 'all'; });
+  })();
 
   function start(kept) {
     loadStore();
