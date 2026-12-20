@@ -1271,11 +1271,178 @@
     });
   }
 
+  // ---------- bar mitzvah ----------
+
+  var BM_KEY = 'zmanim-luach.barmitzvah';
+  function loadBM() { try { return JSON.parse(localStorage.getItem(BM_KEY)) || {}; } catch (e) { return {}; } }
+  function saveBM() { try { localStorage.setItem(BM_KEY, JSON.stringify(view.bm)); } catch (e) { /* private mode */ } }
+
+  function fullDate(ymd) { return longDate(ymd) + ', ' + ymd.y; }
+
+  // Whole years, months and days from a to b (a <= b), counted on the calendar.
+  function between(a, b) {
+    var y = b.y - a.y, m = b.m - a.m, d = b.d - a.d;
+    if (d < 0) { m--; d += E.daysInMonth(b.m === 1 ? b.y - 1 : b.y, b.m === 1 ? 12 : b.m - 1); }
+    if (m < 0) { y--; m += 12; }
+    return { y: y, m: m, d: d };
+  }
+  function spanText(p) {
+    var parts = [];
+    if (p.y) parts.push(p.y + (p.y === 1 ? ' year' : ' years'));
+    if (p.m) parts.push(p.m + (p.m === 1 ? ' month' : ' months'));
+    if (p.d || !parts.length) parts.push(p.d + (p.d === 1 ? ' day' : ' days'));
+    return parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
+  }
+  function dayNumber(ymd) { return Date.UTC(ymd.y, ymd.m - 1, ymd.d) / 86400000; }
+
+  var BM_RULES = {
+    'adar-to-adar2': function (r) { return 'He was born in Adar of a regular year. ' + r.hebrew.year + ' is a leap year with two months of Adar, so the bar mitzvah is in Adar II.'; },
+    'adar2-to-adar': function (r) { return 'He was born in Adar II of a leap year. ' + r.hebrew.year + ' has one month of Adar, so the bar mitzvah is in Adar.'; },
+    'adar1-to-adar': function (r) { return 'He was born in Adar I of a leap year. ' + r.hebrew.year + ' has one month of Adar, so the bar mitzvah is in Adar.'; },
+    'adar1-to-adar1': function (r) { return 'He was born in Adar I, and ' + r.hebrew.year + ' is also a leap year, so the bar mitzvah is in Adar I.'; },
+    'cheshvan30': function (r) { return 'He was born on 30 Cheshvan. In ' + r.hebrew.year + ' Cheshvan has only 29 days, so the bar mitzvah is on 1 Kislev.'; },
+    'kislev30': function (r) { return 'He was born on 30 Kislev. In ' + r.hebrew.year + ' Kislev has only 29 days, so the bar mitzvah is on 1 Tevet.'; },
+    'adar1-30': function (r) { return 'He was born on 30 Adar I. ' + r.hebrew.year + ' has no Adar I and its Adar has 29 days, so the bar mitzvah is on 1 Nisan. This case is rare: it is worth confirming with your rabbi.'; }
+  };
+
+  var SUN_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M5.3 18.7L7 17M17 7l1.7-1.7"/></svg>';
+  var MOON_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z"/></svg>';
+  function svgNode(markup) { var box = document.createElement('span'); box.className = 'bm-ico'; box.innerHTML = markup; return box; }
+
+  function renderBarMitzvah() {
+    var host = $('view-barmitzvah');
+    if (!view.bm) view.bm = loadBM();
+    host.textContent = '';
+    host.appendChild(h('h1', { class: 'plain' }, titleNodes('Bar mitzvah (בר מצוה)')));
+    host.appendChild(h('p', { class: 'lead', text: 'Enter his date of birth to find the Hebrew date he turns 13 and the parsha of his Shabbat.' }));
+
+    var date = h('input', { type: 'date', id: 'bm-date', min: '1900-01-01', max: '2200-12-31', value: view.bm.date || '', 'aria-describedby': 'bm-sun' });
+    function choose(night) { view.bm.night = night; saveBM(); paintChoice(); update(true); }
+    var dayBtn = h('button', { class: 'bm-opt', type: 'button', role: 'radio', id: 'bm-day', onclick: function () { choose(false); } },
+      svgNode(SUN_SVG), h('b', { text: 'During the day' }), h('span', { text: 'before sunset' }));
+    var nightBtn = h('button', { class: 'bm-opt night', type: 'button', role: 'radio', id: 'bm-night', onclick: function () { choose(true); } },
+      svgNode(MOON_SVG), h('b', { text: 'At night' }), h('span', { text: 'after sunset' }));
+    function paintChoice() {
+      dayBtn.setAttribute('aria-checked', view.bm.night === false ? 'true' : 'false');
+      nightBtn.setAttribute('aria-checked', view.bm.night === true ? 'true' : 'false');
+    }
+    var sun = h('p', { class: 'bm-sun', id: 'bm-sun' });
+    host.appendChild(h('div', { class: 'bm-form' },
+      h('label', { class: 'field bm-date' }, 'Date of birth', date),
+      h('p', { class: 'bm-q', id: 'bm-q', text: 'Was he born during the day or at night?' }),
+      h('div', { class: 'bm-seg', role: 'radiogroup', 'aria-labelledby': 'bm-q' }, dayBtn, nightBtn),
+      h('p', { class: 'bm-help' }, svgNode('<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>'),
+        h('span', { text: 'Not sure? The time of birth is on the birth certificate.' })),
+      sun));
+    paintChoice();
+
+    var results = h('div', { class: 'bm-results', id: 'bm-results', 'aria-live': 'polite' });
+    host.appendChild(results);
+    host.appendChild(h('p', { class: 'note bm-how', text: 'How it is worked out: a birth after sunset belongs to the next Hebrew day. He becomes bar mitzvah on his 13th Hebrew birthday, ' +
+      'from nightfall the evening before, and reads from the Torah on the Shabbat on or after it. Adar in a leap year, and a 30 Cheshvan or 30 Kislev birthday in a year ' +
+      'without that day, follow the usual rules, which the result explains when they apply.' }));
+
+    date.addEventListener('change', function () { view.bm.date = date.value; saveBM(); update(true); });
+    date.addEventListener('input', function () { if (parseISO(date.value)) { view.bm.date = date.value; saveBM(); update(false); } });
+    update(false);
+
+    function update(animate) {
+      var birth = parseISO(view.bm.date || '');
+      sun.textContent = '';
+      results.textContent = '';
+      if (!birth) {
+        results.appendChild(h('div', { class: 'bm-empty' }, h('span', { class: 'bm-empty-star', 'aria-hidden': 'true' }),
+          h('p', { text: 'The Hebrew date he turns 13 and his parsha will appear here.' })));
+        return;
+      }
+      var loc = state.home, items = E.computeDay(loc, birth, state.settings).items;
+      var ss = items.filter(function (i) { return i.id === 'sunset'; })[0], nf = items.filter(function (i) { return i.id === 'nightfall'; })[0];
+      if (ss && E.isTime(ss.time)) {
+        sun.appendChild(document.createTextNode('On ' + fullDate(birth) + ' in ' + loc.name + ', sunset was at ' + timeText(ss.time, loc.tz) +
+          (nf && E.isTime(nf.time) ? ' and nightfall at ' + timeText(nf.time, loc.tz) : '') + '. '));
+        sun.appendChild(h('span', { class: 'bm-twilight', text: 'Born between the two? Ask your rabbi which day counts.' }));
+      }
+      if (view.bm.night !== true && view.bm.night !== false) {
+        results.appendChild(h('div', { class: 'bm-empty' }, h('span', { class: 'bm-empty-star', 'aria-hidden': 'true' }),
+          h('p', { text: 'Choose day or night above to see the bar mitzvah date.' })));
+        return;
+      }
+      var r = E.barMitzvah(birth, view.bm.night);
+      var israelDefault = E.isInIsrael(loc.lat, loc.lon);
+      var inIsrael = typeof view.bm.israel === 'boolean' ? view.bm.israel : israelDefault;
+      var today = E.todayAt(loc.tz, Date.now());
+      results.classList.toggle('bm-animate', !!animate);
+
+      // when he becomes bar mitzvah, and how far off that is
+      var eveDay = E.computeDay(loc, r.eve, state.settings).items.filter(function (i) { return i.id === 'nightfall'; })[0];
+      var start = dayNumber(birth), end = dayNumber(r.date), now = dayNumber(today);
+      var frac = Math.max(0, Math.min(1, (now - start) / (end - start)));
+      var count;
+      if (now < end) count = 'In ' + spanText(between(today, r.date));
+      else if (now === end) count = 'Today!';
+      else count = spanText(between(r.date, today)) + ' ago';
+      var timeline = h('div', { class: 'bm-line', style: '--frac:' + frac.toFixed(4) });
+      timeline.innerHTML = '<svg viewBox="0 0 320 44" preserveAspectRatio="none" aria-hidden="true">' +
+        '<defs><linearGradient id="bm-grad" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="310" y2="0"><stop offset="0" stop-color="#9DB8F0"/><stop offset="1" stop-color="#F3C86A"/></linearGradient></defs>' +
+        '<line x1="10" y1="22" x2="310" y2="22" class="bm-track"/>' +
+        '<line x1="10" y1="22" x2="310" y2="22" class="bm-fill" pathLength="1"/></svg>' +
+        '<span class="bm-dot bm-dot-start"></span><span class="bm-dot bm-dot-now"></span><span class="bm-dot bm-dot-end"></span>';
+      var hero = h('section', { class: 'bm-hero', style: '--i:0' },
+        h('span', { class: 'bm-glow', 'aria-hidden': 'true' }),
+        h('p', { class: 'bm-kicker', text: 'Becomes bar mitzvah' }),
+        h('p', { class: 'bm-he', lang: 'he', text: r.hebrew.hebrew }),
+        h('p', { class: 'bm-en', text: r.hebrew.text }),
+        h('p', { class: 'bm-civil', text: fullDate(r.date) }),
+        h('p', { class: 'bm-eve', text: 'From nightfall on ' + (E.weekdayOf(r.eve) === 6 ? 'Motzei Shabbat' : WEEKDAYS[E.weekdayOf(r.eve)] + ' evening') + ', ' + MONTHS[r.eve.m - 1] + ' ' + r.eve.d +
+          (eveDay && E.isTime(eveDay.time) ? ' (' + timeText(eveDay.time, loc.tz) + ' in ' + loc.name + ')' : '') }),
+        timeline,
+        h('div', { class: 'bm-line-labels' }, h('span', { text: 'Born ' + r.born.year }), h('span', { class: 'bm-count', text: count }), h('span', { text: '13' })));
+      results.appendChild(hero);
+
+      // his Shabbat
+      var sh = inIsrael ? r.israel : r.diaspora, other = inIsrael ? r.diaspora : r.israel;
+      var shInfo = E.dayInfo(r.shabbat, inIsrael);
+      var bigName = sh.parsha ? 'Parshat ' + sh.parsha : (sh.holiday ? 'Shabbat ' + sh.holiday : 'Shabbat');
+      var chips = h('ul', { class: 'bm-chips' });
+      if (sh.special) chips.appendChild(h('li', { text: sh.special }));
+      if (sh.roshChodesh) chips.appendChild(h('li', { text: 'Rosh Chodesh' }));
+      if (sh.holiday && sh.parsha) chips.appendChild(h('li', { text: sh.holiday }));
+      var place = h('div', { class: 'bm-where', role: 'radiogroup', 'aria-label': 'Where the parsha is read' });
+      [[true, 'In Israel'], [false, 'Outside Israel']].forEach(function (pair) {
+        place.appendChild(h('button', { type: 'button', role: 'radio', 'aria-checked': inIsrael === pair[0] ? 'true' : 'false', text: pair[1],
+          onclick: function () { view.bm.israel = pair[0]; saveBM(); update(false); } }));
+      });
+      var card = h('section', { class: 'bm-card bm-shabbat', style: '--i:1' },
+        h('p', { class: 'bm-label', text: r.onShabbat ? 'His Shabbat: the same day' : 'His Shabbat' }),
+        sh.parshaHebrew ? h('p', { class: 'bm-parsha-he', lang: 'he', text: sh.parshaHebrew }) : null,
+        h('p', { class: 'bm-parsha', text: bigName }),
+        h('p', { class: 'bm-sub', text: fullDate(r.shabbat) + ' · ' + shInfo.text }),
+        chips.childNodes.length ? chips : null,
+        place,
+        (other.parsha || other.holiday) !== (sh.parsha || sh.holiday) ?
+          h('p', { class: 'bm-diff', text: (inIsrael ? 'Outside Israel' : 'In Israel') + ' that Shabbat reads ' +
+            (other.parsha ? 'Parshat ' + other.parsha : 'the ' + (other.holiday || 'holiday') + ' reading') + '.' }) : null,
+        h('button', { class: 'chip-btn bm-go', type: 'button', text: 'See that Shabbat’s zmanim', onclick: function () { view.date = r.shabbat; location.hash = '#today'; } }));
+      results.appendChild(card);
+
+      // born
+      results.appendChild(h('section', { class: 'bm-card bm-born', style: '--i:2' },
+        h('p', { class: 'bm-label', text: 'Born' }),
+        h('p', { class: 'bm-born-he', lang: 'he', text: r.born.hebrew }),
+        h('p', { class: 'bm-sub', text: r.born.text + ' · ' + fullDate(birth) + (view.bm.night ? ', at night' : ', during the day') })));
+      if (r.rule && BM_RULES[r.rule]) results.appendChild(h('p', { class: 'bm-rule', style: '--i:3', text: BM_RULES[r.rule](r) }));
+      if (animate && hero.scrollIntoView) {
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setTimeout(function () { hero.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); }, 120);
+      }
+    }
+  }
+
   // ---------- frame ----------
 
   function render() {
     live = null;
-    ['today', 'calendar', 'lookup'].forEach(function (tab) {
+    ['today', 'calendar', 'lookup', 'barmitzvah'].forEach(function (tab) {
       $('view-' + tab).hidden = tab !== view.tab;
       if (tab === view.tab) $('tab-' + tab).setAttribute('aria-current', 'page'); else $('tab-' + tab).removeAttribute('aria-current');
     });
@@ -1284,12 +1451,13 @@
       (state.home.elev > 0 && state.settings.sunrise !== 'sea' ? ' · ' + (state.home.gps ? 'about ' : '') + Math.round(state.home.elev) + ' m' : '');
     if (view.tab === 'today') renderToday();
     else if (view.tab === 'calendar') renderCalendar();
+    else if (view.tab === 'barmitzvah') renderBarMitzvah();
     else renderLookup();
   }
 
   function route() {
     var name = (location.hash || '').replace('#', '');
-    var tab = name === 'calendar' || name === 'lookup' ? name : 'today';
+    var tab = name === 'calendar' || name === 'lookup' || name === 'barmitzvah' ? name : 'today';
     if (tab !== view.tab) $('main').scrollTop = 0;
     view.tab = tab;
     render();

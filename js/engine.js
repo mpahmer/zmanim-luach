@@ -557,6 +557,50 @@
     return monthName(next);
   }
 
+  // ---------- bar mitzvah ----------
+  // The Hebrew date a boy born on `birth` turns 13, and the parsha of the Shabbat on or after it.
+  // A birth after sunset belongs to the next Hebrew day. The usual rules for dates a year may not have
+  // (the same as hebcal's getBirthdayOrAnniversary):
+  //   born in Adar of a regular year, or in Adar II  -> Adar II in a leap year, Adar in a regular one;
+  //   born in Adar I                                -> Adar I in a leap year, Adar in a regular one;
+  //   30 Cheshvan or 30 Kislev, in a year without it -> 1 Kislev / 1 Tevet;
+  //   30 Adar I, in a regular year                   -> 1 Nisan.
+  function barMitzvah(birth, afterSunset) {
+    var JD = KZ.JewishDate;
+    var born = makeJewish(birth, false);
+    if (afterSunset) born.forward(KZ.Calendar.DATE, 1);
+    var year = born.getJewishYear(), month = born.getJewishMonth(), day = born.getJewishDayOfMonth();
+    var bornLeap = JD.isJewishLeapYear(year), ty = year + 13, toLeap = JD.isJewishLeapYear(ty);
+    var tm = month, td = day, rule = null;
+    if ((month === JD.ADAR && !bornLeap) || (month === JD.ADAR_II && bornLeap)) {
+      tm = toLeap ? JD.ADAR_II : JD.ADAR;
+      if (toLeap && !bornLeap) rule = 'adar-to-adar2';
+      else if (!toLeap && bornLeap) rule = 'adar2-to-adar';
+    } else if (month === JD.CHESHVAN && day === 30 && !JD.isCheshvanLong(ty)) { tm = JD.KISLEV; td = 1; rule = 'cheshvan30'; }
+    else if (month === JD.KISLEV && day === 30 && JD.isKislevShort(ty)) { tm = JD.TEVES; td = 1; rule = 'kislev30'; }
+    else if (month === JD.ADAR && day === 30 && bornLeap && !toLeap) { tm = JD.NISSAN; td = 1; rule = 'adar1-30'; }
+    else if (month === JD.ADAR && bornLeap && !toLeap) rule = 'adar1-to-adar';
+    else if (month === JD.ADAR && bornLeap && toLeap) rule = 'adar1-to-adar1';
+    var target = new JD(ty, tm, td);
+    var date = gregorianOf(target), dow = target.getDayOfWeek();
+    var shabbat = addDays(date, SATURDAY - dow);
+    function shabbatIn(inIsrael) {
+      var j = makeJewish(shabbat, inIsrael), info = describe(j, inIsrael);
+      var p = j.getParsha(), sp = j.getSpecialShabbos();
+      return { parsha: info.parsha, parshaHebrew: parshaName(p) ? hebrewFormatter.formatParsha(j) : null,
+               special: info.special, holiday: info.holiday, roshChodesh: info.roshChodesh,
+               names: info.names, hebrew: info.hebrew, text: info.text, specialHebrew: parshaName(sp) ? hebrewFormatter.formatSpecialParsha(j) : null };
+    }
+    var bornInfo = describe(born, false), targetInfo = describe(makeJewish(date, false), false);
+    return {
+      birth: birth, afterSunset: !!afterSunset,
+      born: { text: bornInfo.text, hebrew: bornInfo.hebrew, year: year, month: month, day: day, monthName: bornInfo.monthName, leap: bornLeap },
+      date: date, eve: addDays(date, -1), dayOfWeek: dow, onShabbat: dow === SATURDAY,
+      hebrew: { text: targetInfo.text, hebrew: targetInfo.hebrew, year: ty, month: tm, day: td, monthName: targetInfo.monthName, leap: toLeap },
+      rule: rule, shabbat: shabbat, israel: shabbatIn(true), diaspora: shabbatIn(false)
+    };
+  }
+
   // The light version of a day for the month grid: no astronomy.
   function dayInfo(ymd, inIsrael) { return describe(makeJewish(ymd, inIsrael), inIsrael); }
 
@@ -635,7 +679,7 @@
     computeDay: computeDay, allOpinions: allOpinions, dayInfo: dayInfo, calculateCandles: calculateCandles,
     isInIsrael: isInIsrael, scheduleFor: scheduleFor, addDays: addDays, sameYMD: sameYMD, todayAt: todayAt, toDT: toDT,
     solarAltitude: solarAltitude, civilOf: civilOf, dayBounds: dayBounds, weekdayOf: weekdayOf, daysInMonth: daysInMonth, isTime: isTime, roundUp: roundUp, formatTime: formatTime, formatLength: formatLength,
-    uses12Hours: uses12Hours, omerText: omerText, hebrewNumber: hebrewNumber, monthName: monthName,
+    uses12Hours: uses12Hours, omerText: omerText, barMitzvah: barMitzvah, hebrewNumber: hebrewNumber, monthName: monthName,
     MINUTE: MINUTE, HOUR: HOUR
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.ZEngine;

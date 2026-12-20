@@ -1,5 +1,5 @@
 /* Keeps the app usable offline. The cache name changes whenever any app file changes, so a new copy replaces the old one. */
-var CACHE = 'zmanim-luach-4798a2108d';
+var CACHE = 'zmanim-luach-21cfc83f09';
 var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv"];
 self.addEventListener('install', function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
