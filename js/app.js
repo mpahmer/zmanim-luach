@@ -1,0 +1,1412 @@
+/*
+ * The pages: Today, Calendar and Any place, plus the settings and opinion sheets.
+ * All the calculating is in engine.js; this file only decides what to show.
+ */
+(function () {
+  'use strict';
+
+  var E = window.ZEngine, OP = window.ZOpinions;
+  if (!E) {
+    var failed = document.getElementById('boot-note');
+    if (failed) failed.textContent = 'The calculation library did not load. Check the connection, then close and reopen this page.';
+    return;
+  }
+  var ZMANIM = OP.ZMANIM, EXTRA = OP.EXTRA;
+  var STORE_KEY = 'zmanim-luach.v1';
+  // Version 2 moved some defaults (sea-level sunrise and sunset, dawn at 16.1°, mincha 30 minutes after fixed
+  // midday, fasts and weekday Chanukah candles at nightfall). Settings saved before then take the new ones once.
+  var SETTINGS_VERSION = 4;
+  // Settings whose default changed in each version: a save from before that version gets the new default.
+  var MOVED_DEFAULTS = {
+    2: ['dawn', 'sunrise', 'sunset', 'earliest_mincha', 'fast_after', 'candles_chanukka'],
+    3: ['earliest_mincha'],
+    4: ['candles']
+  };
+
+  // ---------- small helpers ----------
+
+  function h(tag, props) {
+    var el = document.createElement(tag), i, child;
+    if (props) for (var k in props) {
+      if (k === 'class') el.className = props[k];
+      else if (k === 'text') el.textContent = props[k];
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), props[k]);
+      else if (props[k] === true) el.setAttribute(k, '');
+      else if (props[k] !== false && props[k] != null) el.setAttribute(k, props[k]);
+    }
+    for (i = 2; i < arguments.length; i++) {
+      child = arguments[i];
+      if (child == null || child === false) continue;
+      if (Array.isArray(child)) child.forEach(function (c) { if (c) el.appendChild(c); });
+      else el.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+    }
+    return el;
+  }
+  function $(id) { return document.getElementById(id); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Shabbat'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function longDate(ymd) { return WEEKDAYS[E.weekdayOf(ymd)] + ', ' + MONTHS[ymd.m - 1] + ' ' + ymd.d; }
+  function shortDate(ymd) { return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Shabbat'][E.weekdayOf(ymd)] + ' ' + ymd.d + ' ' + MONTHS[ymd.m - 1].slice(0, 3); }
+  function isoOf(ymd) { return ymd.y + '-' + (ymd.m < 10 ? '0' : '') + ymd.m + '-' + (ymd.d < 10 ? '0' : '') + ymd.d; }
+  function parseISO(text) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || '');
+    return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+  }
+
+  function timeNode(time, zone) {
+    var t = E.formatTime(time, zone, state.settings);
+    return [document.createTextNode(t.clock), t.suffix ? h('small', { text: t.suffix }) : null];
+  }
+  function timeText(time, zone) {
+    var t = E.formatTime(time, zone, state.settings);
+    return t.clock + (t.suffix ? ' ' + t.suffix : '');
+  }
+
+  var regionNames = null;
+  try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { /* older browsers show the code */ }
+  function countryName(cc) {
+    if (!cc || cc === 'PS') return '';
+    if (cc === 'US') return 'USA';
+    if (cc === 'GB') return 'UK';
+    try { return (regionNames && regionNames.of(cc)) || cc; } catch (e) { return cc; }
+  }
+  function placeSub(p) { return [p.region, countryName(p.cc)].filter(Boolean).join(', '); }
+  function samePlace(a, b) { return !!a && !!b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4; }
+  function zoneLabel(zone, time) {
+    try {
+      var parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(time));
+      for (var i = 0; i < parts.length; i++) if (parts[i].type === 'timeZoneName') return parts[i].value;
+    } catch (e) { /* fall through */ }
+    return zone;
+  }
+  function deviceZone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; }
+  }
+
+  // ---------- what is remembered on this phone ----------
+
+  var state = { home: null, chosen: false, saved: [], settings: clone(OP.DEFAULT_SETTINGS) };
+  var view = { tab: 'today', date: null, lookup: null, lookupDate: null, month: null, picked: null, query: '' };
+
+  function loadStore() {
+    var stored = null;
+    try { stored = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { stored = null; }
+    if (!stored || typeof stored !== 'object') return;
+    if (stored.home && isFinite(stored.home.lat) && isFinite(stored.home.lon) && stored.home.tz) { state.home = stored.home; state.chosen = !!stored.chosen; }
+    if (Array.isArray(stored.saved)) state.saved = stored.saved.filter(function (p) { return p && isFinite(p.lat) && isFinite(p.lon) && p.tz; });
+    if (stored.settings && typeof stored.settings === 'object') {
+      var from = typeof stored.v === 'number' ? stored.v : 1;
+      for (var v = from + 1; v <= SETTINGS_VERSION; v++) (MOVED_DEFAULTS[v] || []).forEach(function (key) { delete stored.settings[key]; });
+      for (var k in OP.DEFAULT_SETTINGS) {
+        if (k === 'shown') continue;
+        if (k in stored.settings && typeof stored.settings[k] === typeof OP.DEFAULT_SETTINGS[k]) state.settings[k] = stored.settings[k];
+      }
+      for (var key in ZMANIM) {
+        var offered = ZMANIM[key].choices.some(function (c) { return c[0] === state.settings[key]; });
+        if (!offered) state.settings[key] = OP.DEFAULT_SETTINGS[key];
+      }
+      for (var extra in EXTRA) {
+        var allowed = EXTRA[extra].choices.some(function (c) { return c[0] === state.settings[extra]; });
+        if (!allowed && extra in OP.DEFAULT_SETTINGS) state.settings[extra] = OP.DEFAULT_SETTINGS[extra];
+      }
+      var shown = stored.settings.shown;
+      if (shown && typeof shown === 'object') {
+        for (var g in state.settings.shown) if (typeof shown[g] === 'boolean') state.settings.shown[g] = shown[g];
+      }
+    }
+    if (stored.v !== SETTINGS_VERSION) saveStore();
+  }
+  function saveStore() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ v: SETTINGS_VERSION, home: state.home, chosen: state.chosen, saved: state.saved, settings: state.settings }));
+    } catch (e) { /* private mode: the page still works, it just starts fresh next time */ }
+  }
+
+  function placeFromDefault(d) { return { name: d[0], region: d[1], cc: d[2], lat: d[3], lon: d[4], tz: d[5], elev: d[6] }; }
+  function guessHome() {
+    var zone = deviceZone(), list = window.ZDefaults || [], i;
+    for (i = 0; i < list.length; i++) if (list[i][5] === zone) return placeFromDefault(list[i]);
+    for (i = 0; i < list.length; i++) if (list[i][0] === 'Jerusalem') return placeFromDefault(list[i]);
+    return { name: 'Jerusalem', region: '', cc: 'IL', lat: 31.769, lon: 35.2163, tz: 'Asia/Jerusalem', elev: 786 };
+  }
+
+  // ---------- the day list, used on Today and on Any place ----------
+
+  var live = null;   // the day on screen that is "today" somewhere, kept current by tick()
+  var slideFrom = 0;  // +1 or -1 after moving to the next or previous day or month: the new one slides in from that side
+
+  function applySlide(el) {
+    if (!slideFrom || !el) return;
+    var cls = slideFrom > 0 ? 'slide-in-next' : 'slide-in-prev';
+    slideFrom = 0;
+    el.classList.remove('slide-in-next', 'slide-in-prev');
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  var groupOfRow = {};
+  OP.SHOWN.forEach(function (entry) { entry[2].forEach(function (id) { groupOfRow[id] = entry[0]; }); });
+  function shownItems(items) {
+    var shown = state.settings.shown || {};
+    return items.filter(function (item) { var g = groupOfRow[item.id]; return !g || shown[g] !== false; });
+  }
+
+  function findNext(items, now) {
+    for (var i = 0; i < items.length; i++) if (items[i].time > now) return items[i];
+    return null;
+  }
+  function countdown(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return 'in ' + s + ' sec';
+    var m = Math.round(s / 60);
+    if (m < 60) return 'in ' + m + ' min';
+    return 'in ' + Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  }
+  function rowClass(item) {
+    return 'row' + (item.kind === 'holy' ? ' holy' : item.kind === 'fast' ? ' fast' : '');
+  }
+
+  // Which part of the day a moment falls in, for colours: night, dawn, day or dusk.
+  function phaseAt(t, sun) {
+    if (!E.isTime(t) || !sun) return 'day';
+    if (E.isTime(sun.dawn) && t < sun.dawn) return 'night';
+    if (E.isTime(sun.sunrise) && t < sun.sunrise) return 'dawn';
+    if (E.isTime(sun.sunset) && t < sun.sunset) return 'day';
+    if (E.isTime(sun.nightfall) && t < sun.nightfall) return 'dusk';
+    return 'night';
+  }
+
+  function rowFor(item, loc, ymd, extraClass, sun) {
+    return h('li', null, h('button', {
+      class: rowClass(item) + (extraClass || '') + (hasChoice(item) ? '' : ' row-fixed'), type: 'button', 'data-order': String(item.order),
+      onclick: function () {
+        if (item.opinion && hasChoice(item)) openOpinions(item.opinion, loc, ymd);
+        else openLine(item, loc, ymd);
+      }
+    },
+    h('span', { class: 'row-dot ' + phaseAt(item.time, sun), 'aria-hidden': 'true' }),
+    h('span', { class: 'row-title', text: item.title }),
+    h('span', { class: 'row-time' }, timeNode(item.time, loc.tz)),
+    h('span', { class: 'row-sum', text: item.summary })));
+  }
+
+  function marksFor(day, settings) {
+    var marks = [];
+    day.today.names.forEach(function (name) {
+      marks.push(h('li', { class: day.today.fast ? 'fast' : day.today.holy ? 'holy' : null, text: name }));
+    });
+    if (day.today.fast && !day.today.names.length) marks.push(h('li', { class: 'fast', text: 'Fast day' }));
+    var omer = E.omerText(day.today.omer, settings);
+    if (omer && day.today.names.indexOf(omer) < 0) marks.push(h('li', { text: omer }));  // Lag BaOmer is already the day's name
+    if (settings.parsha && day.upcomingParsha) marks.push(h('li', { text: 'This Shabbat: ' + day.upcomingParsha }));
+    return marks;
+  }
+
+  // ---------- the sky card ----------
+
+  var SVGNS = 'http://www.w3.org/2000/svg';
+  function sv(tag, attrs) {
+    var el = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) el.setAttribute(k, attrs[k]);
+    for (var i = 2; i < arguments.length; i++) if (arguments[i]) el.appendChild(arguments[i]);
+    return el;
+  }
+  var skyCount = 0;
+
+  // The sun's path through the whole civil day: above the line is daylight, below it the sun is down.
+  // Dots mark dawn and nightfall; the glowing disc is the sun now.
+  function skyChart(day, loc, isToday) {
+    var W = 320, H = 122, TOP = 10, BASE = 92;
+    var bounds = E.dayBounds(day.ymd, loc.tz), start = bounds[0], span = bounds[1] - bounds[0];
+    var points = [], maxAlt = -90, minAlt = 90, i;
+    for (i = 0; i <= 144; i++) {
+      var t = start + (span * i) / 144, a = E.solarAltitude(t, loc.lat, loc.lon);
+      points.push([t, a]); maxAlt = Math.max(maxAlt, a); minAlt = Math.min(minAlt, a);
+    }
+    var hi = Math.max(maxAlt, 28) + 8, lo = Math.min(Math.max(minAlt, -45), -22) - 3;
+    function x(t) { return 10 + ((W - 20) * (t - start)) / span; }
+    function y(a) { return TOP + ((BASE - TOP) * (hi - a)) / (hi - lo); }
+    var horizon = y(0), id = 'sky' + (++skyCount), s = day.sun;
+    var path = points.map(function (p, n) { return (n ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1); }).join('');
+    var area = path + 'L' + x(points[points.length - 1][0]).toFixed(1) + ' ' + horizon.toFixed(1) + 'L' + x(start).toFixed(1) + ' ' + horizon.toFixed(1) + 'Z';
+
+    var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'sky-chart', role: 'img',
+      'aria-label': 'The sun’s path today' + (E.isTime(s.sunrise) ? ', rising at ' + timeText(s.sunrise, loc.tz) : '') + (E.isTime(s.sunset) ? ' and setting at ' + timeText(s.sunset, loc.tz) : '') },
+      sv('defs', null,
+        sv('linearGradient', { id: id + '-glow', x1: '0', y1: '0', x2: '0', y2: '1' },
+          sv('stop', { offset: '0', 'stop-color': '#FFD66E', 'stop-opacity': '.55' }),
+          sv('stop', { offset: '1', 'stop-color': '#FFB347', 'stop-opacity': '0' })),
+        sv('radialGradient', { id: id + '-sun' },
+          sv('stop', { offset: '0', 'stop-color': '#FFE9A8', 'stop-opacity': '.95' }),
+          sv('stop', { offset: '.35', 'stop-color': '#FFC54D', 'stop-opacity': '.45' }),
+          sv('stop', { offset: '1', 'stop-color': '#FFB020', 'stop-opacity': '0' })),
+        sv('clipPath', { id: id + '-up' }, sv('rect', { x: 0, y: 0, width: W, height: horizon.toFixed(1) })),
+        sv('clipPath', { id: id + '-down' }, sv('rect', { x: 0, y: horizon.toFixed(1), width: W, height: (H - horizon).toFixed(1) }))));
+
+    // stars, when it is night now
+    if (isToday && phaseAt(Date.now(), s) === 'night') {
+      var seed = day.ymd.y * 372 + day.ymd.m * 31 + day.ymd.d;
+      for (i = 0; i < 18; i++) {
+        seed = (seed * 9301 + 49297) % 233280; var sx = 6 + (seed / 233280) * (W - 12);
+        seed = (seed * 9301 + 49297) % 233280; var sy = 4 + (seed / 233280) * (horizon - 14);
+        seed = (seed * 9301 + 49297) % 233280;
+        svg.appendChild(sv('circle', { cx: sx.toFixed(1), cy: sy.toFixed(1), r: (0.5 + (seed / 233280) * 0.8).toFixed(2), class: 'sky-star', style: 'animation-delay:' + (i * 0.37).toFixed(2) + 's' }));
+      }
+    }
+    svg.appendChild(sv('rect', { x: 0, y: horizon.toFixed(1), width: W, height: (BASE - horizon + 2).toFixed(1), class: 'sky-ground' }));
+    for (var hr = 3; hr < 24; hr += 3) {
+      var tx = x(start + hr * E.HOUR);
+      svg.appendChild(sv('line', { x1: tx.toFixed(1), x2: tx.toFixed(1), y1: BASE - 3, y2: BASE + 1, class: hr === 12 ? 'sky-tick noon' : 'sky-tick' }));
+    }
+    svg.appendChild(sv('path', { d: area, fill: 'url(#' + id + '-glow)', 'clip-path': 'url(#' + id + '-up)' }));
+    svg.appendChild(sv('path', { d: path, class: 'sky-path-down', 'clip-path': 'url(#' + id + '-down)' }));
+    svg.appendChild(sv('path', { d: path, class: 'sky-path-up', 'clip-path': 'url(#' + id + '-up)' }));
+    svg.appendChild(sv('line', { x1: 0, x2: W, y1: horizon.toFixed(1), y2: horizon.toFixed(1), class: 'sky-horizon' }));
+
+    function marker(t, cls, r) {
+      if (!E.isTime(t)) return;
+      svg.appendChild(sv('circle', { cx: x(t).toFixed(1), cy: y(E.solarAltitude(t, loc.lat, loc.lon)).toFixed(1), r: r, class: cls }));
+    }
+    marker(s.dawn, 'sky-mark', 2.6);
+    marker(s.nightfall, 'sky-mark', 2.6);
+    marker(s.sunrise, 'sky-mark sun-edge', 3.4);
+    marker(s.sunset, 'sky-mark sun-edge', 3.4);
+    function label(t, text, anchorLeft) {
+      if (!E.isTime(t)) return;
+      var lx = Math.max(40, Math.min(W - 40, x(t)));
+      svg.appendChild(sv('text', { x: lx.toFixed(1), y: BASE + 17, class: 'sky-label', 'text-anchor': 'middle' }, document.createTextNode(text)));
+    }
+    label(s.sunrise, '↑ ' + timeText(s.sunrise, loc.tz));
+    label(s.sunset, '↓ ' + timeText(s.sunset, loc.tz));
+
+    var now = null;
+    if (isToday) {
+      var halo = sv('circle', { r: 17, fill: 'url(#' + id + '-sun)' });
+      var disc = sv('circle', { r: 5.6, class: 'sky-sun' });
+      var stem = sv('line', { y1: TOP - 4, y2: BASE, class: 'sky-now' });
+      svg.appendChild(stem); svg.appendChild(halo); svg.appendChild(disc);
+      now = function (t) {
+        var px = x(Math.max(start, Math.min(start + span, t))), alt = E.solarAltitude(t, loc.lat, loc.lon), py = y(alt);
+        stem.setAttribute('x1', px.toFixed(1)); stem.setAttribute('x2', px.toFixed(1));
+        [halo, disc].forEach(function (c) { c.setAttribute('cx', px.toFixed(1)); c.setAttribute('cy', py.toFixed(1)); });
+        halo.style.opacity = alt > -1 ? '1' : '0';
+        disc.setAttribute('class', alt > -1 ? 'sky-sun' : 'sky-sun down');
+      };
+      now(Date.now());
+    }
+    return { el: svg, now: now };
+  }
+
+  // Draws one day into `host`. o: {id, loc, date (null = today there), onDate(ymd or null), live, redraw}
+  function renderDay(host, o) {
+    var loc = o.loc, now = Date.now();
+    var todayThere = E.todayAt(loc.tz, now);
+    var ymd = o.date || todayThere, isToday = E.sameYMD(ymd, todayThere);
+    var day = E.computeDay(loc, ymd, state.settings), items = shownItems(day.items);
+    if (o.live) live = null;
+    host.textContent = '';
+    function go(next) { o.onDate(E.sameYMD(next, E.todayAt(loc.tz)) ? null : next); }
+    host.swipe = function (dir) { go(E.addDays(ymd, dir)); };
+
+    // The installed app opens the phone's own date picker. Inside another page (Claude's viewer) browsers
+    // refuse to open it, and some computers never do, so our own month picker opens instead.
+    var picker = h('input', { type: 'date', class: 'date-native', id: o.id + '-date', value: isoOf(ymd), tabindex: '-1', 'aria-hidden': 'true',
+      onchange: function () { var picked = parseISO(picker.value); if (picked) go(picked); } });
+    function pickDate() {
+      var topLevel = false;
+      try { topLevel = window.self === window.top; } catch (e) { topLevel = false; }
+      if (topLevel && typeof picker.showPicker === 'function' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+        try { picker.showPicker(); return; } catch (e) { /* fall back to our own */ }
+      }
+      openDatePicker(ymd, todayThere, go);
+    }
+    host.appendChild(h('div', { class: 'day-nav' },
+      h('button', { class: 'nav-btn', type: 'button', 'aria-label': 'Previous day', onclick: function () { slideFrom = -1; go(E.addDays(ymd, -1)); } }, chevron(-1)),
+      h('h1', null, longDate(ymd), h('small', { text: isToday ? 'Today · ' + ymd.y : String(ymd.y) })),
+      h('button', { class: 'nav-btn', type: 'button', 'aria-label': 'Next day', onclick: function () { slideFrom = 1; go(E.addDays(ymd, 1)); } }, chevron(1))));
+    host.appendChild(h('div', { class: 'day-tools' },
+      isToday ? null : h('button', { class: 'chip-btn primary', type: 'button', text: 'Back to today', onclick: function () { o.onDate(null); } }),
+      h('span', { class: 'date-pick' }, h('button', { class: 'chip-btn', type: 'button', id: o.id + '-pick', text: 'Pick a date', onclick: pickDate }), picker)));
+
+    // The sky card: Hebrew date, what the day is, the sun's path and, today, the next zman.
+    var phase = isToday ? phaseAt(now, day.sun) : 'other';
+    var card = h('section', { class: 'sky sky-' + phase, 'aria-label': 'The day at a glance' },
+      h('p', { class: 'hebrew-date' }, h('b', { lang: 'he', text: day.today.hebrew }), h('span', { text: day.today.text })));
+    var marks = marksFor(day, state.settings);
+    if (marks.length) card.appendChild(h('ul', { class: 'marks' }, marks));
+    var chart = skyChart(day, loc, isToday);
+    card.appendChild(chart.el);
+    var nextBox = null, nextParts = null;
+    if (isToday && o.live) {
+      nextParts = { title: h('span', { class: 'next-title' }), time: h('span', { class: 'next-time' }), wait: h('span', { class: 'next-in' }) };
+      nextBox = h('div', { class: 'next' }, h('span', { class: 'next-label', text: 'Next' }), nextParts.title, nextParts.time, nextParts.wait);
+      card.appendChild(nextBox);
+    }
+    host.appendChild(card);
+
+    var upcoming = isToday ? findNext(items, now) : null;
+    var list = h('ul', { class: 'rows' });
+    if (day.hour && state.settings.shown.hour) {
+      var hourItem = { id: 'hour', opinion: 'hour', title: day.hour.title, lengthText: E.formatLength(day.hour.length, state.settings) };
+      list.appendChild(h('li', null, h('button', { class: 'row' + (hasChoice(hourItem) ? '' : ' row-fixed'), type: 'button', onclick: function () {
+          if (hasChoice(hourItem)) openOpinions('hour', loc, ymd); else openInfo(hourItem, loc, basisOf(hourItem));
+        } },
+        h('span', { class: 'row-dot hour', 'aria-hidden': 'true' }),
+        h('span', { class: 'row-title', text: day.hour.title }),
+        h('span', { class: 'row-time', text: E.formatLength(day.hour.length, state.settings) }),
+        h('span', { class: 'row-sum', text: day.hour.summary }))));
+    }
+    host.appendChild(list);
+    var turned = false;
+    items.forEach(function (item) {
+      if (item.next && !turned) {
+        turned = true;
+        var names = day.tomorrow.names.slice();
+        var omer = E.omerText(day.tomorrow.omer, state.settings);
+        if (omer) names.push(omer);
+        host.appendChild(h('div', { class: 'turn' },
+          h('span', { class: 'turn-chip', text: 'After sunset' }),
+          h('span', { class: 'he', lang: 'he', text: day.tomorrow.hebrew }),
+          h('span', { class: 'turn-text', text: [day.tomorrow.text].concat(names).join(' · ') })));
+        list = h('ul', { class: 'rows' });
+        host.appendChild(list);
+      }
+      var extra = '';
+      if (isToday && item.time <= now && !state.settings.past) extra += ' past';
+      if (upcoming && item === upcoming) extra += ' is-next';
+      list.appendChild(rowFor(item, loc, ymd, extra, day.sun));
+    });
+    if (!list.firstChild) list.remove();
+
+    host.appendChild(h('p', { class: 'note', text: 'Times are on the clock in ' + loc.name + ' (' + zoneLabel(loc.tz, E.dayBounds(ymd, loc.tz)[0] + 12 * E.HOUR) +
+      '). Tap a time to see the other opinions for it. Swipe sideways for the next or previous day.' }));
+
+    if (isToday && o.live) {
+      live = { loc: loc, ymd: ymd, day: day, items: items, parts: nextParts, box: nextBox, chart: chart, card: card, phase: phase,
+        nextOrder: upcoming ? upcoming.order : -1, later: null, redraw: o.redraw };
+      updateLive(now);
+    }
+    host.classList.add('swipe-zone');
+    applySlide(host);
+  }
+
+  function updateLive(now) {
+    if (!live) return;
+    var item = findNext(live.items, now), fromTomorrow = false;
+    if (!item) {
+      if (!live.later) live.later = shownItems(E.computeDay(live.loc, E.addDays(live.ymd, 1), state.settings).items);
+      item = findNext(live.later, now);
+      fromTomorrow = true;
+    }
+    if (live.chart.now) live.chart.now(now);
+    var phase = phaseAt(now, live.day.sun);
+    if (phase !== live.phase) { live.card.className = 'sky sky-' + phase; live.phase = phase; }
+    if (!item || !live.parts) { if (live.box) live.box.hidden = true; return; }
+    live.box.hidden = false;
+    live.parts.title.textContent = item.title + (fromTomorrow ? ' (tomorrow)' : '');
+    live.parts.time.textContent = '';
+    timeNode(item.time, live.loc.tz).forEach(function (n) { if (n) live.parts.time.appendChild(n); });
+    live.parts.wait.textContent = countdown(item.time - now);
+  }
+
+  function chevron(dir) {
+    return sv('svg', { width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      sv('path', { d: dir < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7' }));
+  }
+
+  function typing() {
+    var el = document.activeElement;
+    return !!el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && $('main').contains(el);
+  }
+  function tick() {
+    if (!live || document.hidden) return;
+    var now = Date.now(), item = findNext(live.items, now);
+    var stale = !E.sameYMD(E.todayAt(live.loc.tz, now), live.ymd) || (item ? item.order : -1) !== live.nextOrder;
+    if (stale && !typing()) { (live.redraw || render)(); return; }
+    updateLive(now);
+  }
+
+  // ---------- Today ----------
+
+  function renderToday() {
+    var host = $('view-today');
+    live = null;
+    host.textContent = '';
+    if (!state.chosen && canUsePosition()) {
+      // The installed app can ask the phone where it is; the zmanim then follow the phone.
+      var status = h('span', { class: 'banner-status', role: 'status' });
+      host.appendChild(h('div', { class: 'banner' },
+        h('span', { text: 'Showing ' + state.home.name + ' for now. Use this phone’s location instead?' }),
+        h('span', { class: 'banner-actions' },
+          h('button', { class: 'chip-btn primary', type: 'button', id: 'banner-locate', text: 'Use my location', onclick: function (ev) {
+            var button = ev.currentTarget;
+            button.disabled = true;
+            status.textContent = 'Finding where you are…';
+            readPosition(function (place) {
+              state.home = place; state.chosen = true; saveStore(); view.date = null; render();
+            }, function () {
+              button.disabled = false;
+              status.textContent = 'The phone didn’t share its location. Allow location for this app in the phone’s settings, or pick a town.';
+            });
+          } }),
+          h('button', { class: 'chip-btn', type: 'button', text: 'Pick a town', onclick: function () { location.hash = '#lookup'; } }),
+          h('button', { class: 'chip-btn', type: 'button', text: 'Keep ' + state.home.name, onclick: function () { state.chosen = true; saveStore(); render(); } })),
+        status));
+    } else if (!state.chosen) {
+      host.appendChild(h('div', { class: 'banner' },
+        h('span', { text: 'Showing ' + state.home.name + '. Is that where you are?' }),
+        h('span', { class: 'banner-actions' },
+          h('button', { class: 'chip-btn', type: 'button', text: 'Yes', onclick: function () { state.chosen = true; saveStore(); render(); } }),
+          h('button', { class: 'chip-btn primary', type: 'button', text: 'Change place', onclick: function () { location.hash = '#lookup'; } }))));
+    }
+    var dayHost = h('div');
+    host.appendChild(dayHost);
+    renderDay(dayHost, { id: 'today', loc: state.home, date: view.date, live: true, redraw: renderToday, onDate: function (ymd) { view.date = ymd; render(); } });
+  }
+
+  // ---------- Calendar ----------
+
+  var agendaCache = { key: null, entries: null };
+
+  // The moon as it looks on a day of the Hebrew month (new on the 1st, full on the 15th).
+  function moonGlyph(day) {
+    var r = 4.5, c = 5, p = ((day - 1) % 29.53) / 29.53, k = Math.cos(2 * Math.PI * p), rx = Math.abs(k) * r;
+    var lit = p < 0.5
+      ? 'M' + c + ' ' + (c - r) + 'A' + r + ' ' + r + ' 0 0 1 ' + c + ' ' + (c + r) + 'A' + rx.toFixed(2) + ' ' + r + ' 0 0 ' + (k > 0 ? 0 : 1) + ' ' + c + ' ' + (c - r) + 'Z'
+      : 'M' + c + ' ' + (c - r) + 'A' + r + ' ' + r + ' 0 0 0 ' + c + ' ' + (c + r) + 'A' + rx.toFixed(2) + ' ' + r + ' 0 0 ' + (k > 0 ? 1 : 0) + ' ' + c + ' ' + (c - r) + 'Z';
+    return sv('svg', { class: 'cal-moon', width: 10, height: 10, viewBox: '0 0 10 10', 'aria-hidden': 'true' },
+      sv('circle', { cx: c, cy: c, r: r, class: 'moon-dark' }), sv('path', { d: lit, class: 'moon-lit' }));
+  }
+
+  function specialRows(day) {
+    return shownItems(day.items).filter(function (i) { return i.kind === 'holy' || i.kind === 'fast' || i.kind === 'chametz'; });
+  }
+
+  function renderCalendar() {
+    var host = $('view-calendar'), loc = state.home, today = E.todayAt(loc.tz);
+    if (!view.month) view.month = { y: today.y, m: today.m };
+    if (!view.picked) view.picked = today;
+    var y = view.month.y, m = view.month.m, count = E.daysInMonth(y, m), inIsrael = E.scheduleFor(loc, state.settings);
+    host.textContent = '';
+    host.classList.add('swipe-zone');
+    host.swipe = function (dir) { shift(dir); };
+    function shift(by) {
+      slideFrom = by;
+      var total = y * 12 + (m - 1) + by;
+      view.month = { y: Math.floor(total / 12), m: (total % 12 + 12) % 12 + 1 };
+      view.picked = (view.month.y === today.y && view.month.m === today.m) ? today : { y: view.month.y, m: view.month.m, d: 1 };
+      render();
+    }
+    var infos = [];
+    for (var d = 1; d <= count; d++) infos.push(E.dayInfo({ y: y, m: m, d: d }, inIsrael));
+    var first = infos[0], last = infos[count - 1];
+    var hebrewSpan = first.monthName === last.monthName ? first.monthName + ' ' + first.year
+      : first.monthName + ' – ' + last.monthName + ' ' + last.year;
+
+    host.appendChild(h('div', { class: 'day-nav' },
+      h('button', { class: 'nav-btn', type: 'button', 'aria-label': 'Previous month', onclick: function () { shift(-1); } }, chevron(-1)),
+      h('h1', { class: 'month-title' }, MONTHS[m - 1] + ' ' + y, h('small', { text: hebrewSpan })),
+      h('button', { class: 'nav-btn', type: 'button', 'aria-label': 'Next month', onclick: function () { shift(1); } }, chevron(1))));
+    if (y !== today.y || m !== today.m) {
+      host.appendChild(h('div', { class: 'day-tools' }, h('button', { class: 'chip-btn primary', type: 'button', text: 'This month',
+        onclick: function () { view.month = { y: today.y, m: today.m }; view.picked = today; render(); } })));
+    }
+
+    var grid = h('div', { class: 'cal-grid' });
+    ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Shab'].forEach(function (name) { grid.appendChild(h('div', { class: 'cal-dow', text: name })); });
+    for (var blank = E.weekdayOf({ y: y, m: m, d: 1 }); blank > 0; blank--) grid.appendChild(h('div'));
+    infos.forEach(function (info, index) {
+      var ymd = { y: y, m: m, d: index + 1 };
+      var cls = 'cal-cell' + (info.holy ? ' holy' : info.fast ? ' fast' : '') +
+        (E.sameYMD(ymd, today) ? ' is-today' : '') + (E.sameYMD(ymd, view.picked) ? ' is-picked' : '');
+      var dots = h('span', { class: 'cal-dots' }, moonGlyph(info.day));
+      if (info.roshChodesh) dots.appendChild(h('u', { class: 'moon' }));
+      if (info.holiday && !info.holy && !info.fast) dots.appendChild(h('u'));
+      grid.appendChild(h('button', { class: cls, type: 'button',
+        'aria-label': longDate(ymd) + ', ' + info.text + (info.names.length ? ', ' + info.names.join(', ') : ''),
+        'aria-pressed': E.sameYMD(ymd, view.picked) ? 'true' : 'false',
+        onclick: function () { view.picked = ymd; render(); } },
+      h('b', { text: String(ymd.d) }), h('i', { lang: 'he', text: info.hebrewDay }), dots));
+    });
+    host.appendChild(grid);
+
+    function swatch(style, label) { var u = h('u'); u.setAttribute('style', style); return h('span', null, u, label); }
+    host.appendChild(h('div', { class: 'cal-key' },
+      swatch('background:var(--holy-fill);box-shadow:inset 0 0 0 1px var(--holy)', 'Shabbat and chag'),
+      swatch('background:var(--fast-fill);box-shadow:inset 0 0 0 1px var(--fast)', 'Fast'),
+      swatch('border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink-2)', 'Rosh Chodesh'),
+      swatch('border-radius:50%;background:var(--accent)', 'Other special day')));
+
+    // The picked day.
+    var picked = view.picked, pickedDay = E.computeDay(loc, picked, state.settings);
+    var card = h('div', { class: 'picked' },
+      h('p', { class: 'picked-he', lang: 'he', text: pickedDay.today.hebrew }),
+      h('h2', { text: longDate(picked) + ', ' + picked.y }),
+      h('p', { text: [pickedDay.today.text].concat(pickedDay.today.names).concat(E.omerText(pickedDay.today.omer, state.settings) || []).join(' · ') }));
+    var rows = specialRows(pickedDay);
+    if (rows.length) {
+      var list = h('ul', { class: 'rows' });
+      rows.forEach(function (item) { list.appendChild(rowFor(item, loc, picked, '', pickedDay.sun)); });
+      card.appendChild(list);
+    }
+    card.appendChild(h('p', { text: 'Sunrise ' + timeText(pickedDay.sun.sunrise, loc.tz) + ' · Sunset ' + timeText(pickedDay.sun.sunset, loc.tz) +
+      ' · Nightfall ' + timeText(pickedDay.sun.nightfall, loc.tz) }));
+    card.appendChild(h('button', { class: 'chip-btn primary', type: 'button', text: 'All zmanim for this day',
+      onclick: function () { view.date = E.sameYMD(picked, today) ? null : picked; location.hash = '#today'; } }));
+    host.appendChild(card);
+
+    // Shabbat, chagim and fasts in this month, filled in a moment later so the grid shows first.
+    var agenda = h('div', { class: 'agenda' }, h('h2', { text: 'Shabbat, chagim and fasts in ' + MONTHS[m - 1] }),
+      h('p', { class: 'note', text: 'Working out the times…' }));
+    host.appendChild(agenda);
+    var stamp = view.month;
+    var cacheKey = [y, m, loc.lat, loc.lon, loc.tz, loc.elev, JSON.stringify(state.settings)].join('|');
+    setTimeout(function () {
+      if (view.tab !== 'calendar' || view.month !== stamp || !agenda.isConnected) return;
+      // Every day of the month is checked, so an erev on the last day still shows its candle lighting.
+      var entries = agendaCache.key === cacheKey ? agendaCache.entries : null;
+      if (!entries) {
+        entries = [];
+        for (var dd = 1; dd <= count; dd++) {
+          var ymd = { y: y, m: m, d: dd }, day = E.computeDay(loc, ymd, state.settings), special = specialRows(day);
+          if (special.length) entries.push({ ymd: ymd, day: day, rows: special });
+        }
+        agendaCache = { key: cacheKey, entries: entries };
+      }
+      agenda.removeChild(agenda.lastChild);
+      if (!entries.length) agenda.appendChild(h('p', { class: 'note', text: 'Nothing this month.' }));
+      entries.forEach(function (entry) {
+        var t = entry.day.today, next = entry.day.tomorrow, names = t.names.slice();
+        if ((next.holy || next.fast) && !(t.holy || t.fast) && next.names.length) names.push('Erev ' + next.names[0]);
+        var kind = t.fast || next.fast && !t.holy ? 'fast' : 'holy';
+        var button = h('button', { class: 'agenda-day ' + kind, type: 'button', onclick: function () { view.picked = entry.ymd; render(); $('main').scrollTop = 0; } },
+          h('b', { text: shortDate(entry.ymd) + (names.length ? ' · ' + names.join(' · ') : '') }));
+        entry.rows.forEach(function (item) {
+          button.appendChild(h('span', { class: 'agenda-row' }, h('span', { text: item.title }), h('span', { class: 't', text: timeText(item.time, loc.tz) })));
+        });
+        agenda.appendChild(button);
+      });
+    }, 30);
+    applySlide(grid);
+  }
+
+  // ---------- Any place ----------
+
+  var places = { meta: null, tiers: {}, loading: {}, failed: false };
+
+  var FOLD = { 'ł': 'l', 'ø': 'o', 'đ': 'd', 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'ı': 'i' };
+  function keyOf(text) {
+    return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\u0591-\u05c7]/g, '')
+      .replace(/[łøđßæœı]/g, function (c) { return FOLD[c]; }).replace(/[^\p{L}\p{N}]/gu, '');
+  }
+  // Folds the different ways one Hebrew name gets spelled in English (Petach Tikva, Petah Tiqwa).
+  function looseOf(key) {
+    var k = key.replace(/q/g, 'k').replace(/kh/g, 'h').replace(/ch/g, 'h').replace(/tz/g, 'z').replace(/ts/g, 'z').replace(/w/g, 'v')
+      .replace(/ei/g, 'e').replace(/ey/g, 'e').replace(/iyy/g, 'i').replace(/yy/g, 'y').replace(/(.)\1+/g, '$1');
+    return k.length > 3 && k.charAt(k.length - 1) === 'h' ? k.slice(0, -1) : k;
+  }
+
+  function fetchText(path) { return fetch(path).then(function (r) { if (!r.ok) throw new Error(path); return r.text(); }); }
+  function loadTier(n) {
+    if (places.tiers[n]) return Promise.resolve();
+    if (places.loading[n]) return places.loading[n];
+    var meta = places.meta ? Promise.resolve() : fetchText('data/places-meta.json').then(function (t) { places.meta = JSON.parse(t); });
+    places.loading[n] = Promise.all([meta, fetchText('data/places-' + n + '.csv')]).then(function (got) {
+      var lines = got[1].split('\n'), rows = [], keys = [], alts = [];
+      for (var i = 1; i < lines.length; i++) {
+        if (!lines[i]) continue;
+        var f = lines[i].split(',');
+        rows.push(f);
+        keys.push(keyOf(f[0]));
+        alts.push(f[7] ? f[7].split(';').map(keyOf).join('|') : '');
+      }
+      places.tiers[n] = { rows: rows, keys: keys, alts: alts, loose: null };
+      places.failed = false;
+    }).catch(function () { places.failed = true; places.loading[n] = null; });
+    return places.loading[n];
+  }
+  function placeFromRow(f) {
+    return { name: f[0], region: places.meta.regions[+f[1]] || '', cc: f[2], lat: +f[3], lon: +f[4], tz: places.meta.tz[+f[5]], elev: f[6] === '' ? null : +f[6] };
+  }
+  function searchPlaces(query) {
+    var q = keyOf(query), found = [];
+    if (q.length < 2) return found;
+    var ql = looseOf(q);
+    [1, 2].forEach(function (n) {
+      var tier = places.tiers[n];
+      if (!tier) return;
+      if (!tier.loose) tier.loose = tier.keys.map(looseOf);
+      for (var i = 0; i < tier.rows.length; i++) {
+        var k = tier.keys[i], score = -1, alt = null;
+        if (k.lastIndexOf(q, 0) === 0) score = k.length === q.length ? 0 : 1;
+        else if (tier.loose[i].lastIndexOf(ql, 0) === 0) score = 2;
+        else if (tier.alts[i] && ('|' + tier.alts[i]).indexOf('|' + q) >= 0) { score = 3; alt = true; }
+        else if (q.length >= 3 && k.indexOf(q) > 0) score = 4;
+        else if (ql.length >= 4 && tier.loose[i].indexOf(ql) > 0) score = 5;
+        if (score < 0) continue;
+        // Places the Halachic Times app itself lists (they carry an elevation) come first among equals.
+        found.push({ row: tier.rows[i], score: score, rank: (tier.rows[i][6] !== '' ? 0 : 1), order: (n - 1) * 1e6 + i, alt: alt });
+      }
+    });
+    found.sort(function (a, b) { return a.score - b.score || a.rank - b.rank || a.order - b.order; });
+    return found.slice(0, 40);
+  }
+  function matchedAlias(row, query) {
+    var q = keyOf(query), names = (row[7] || '').split(';');
+    for (var i = 0; i < names.length; i++) if (keyOf(names[i]).lastIndexOf(q, 0) === 0) return names[i];
+    return null;
+  }
+
+  function placeButton(place, note, onPick) {
+    return h('li', null, h('button', { class: 'place-btn', type: 'button', onclick: onPick },
+      h('b', { text: place.name + (note ? ' (' + note + ')' : '') }),
+      h('span', { text: placeSub(place) || place.lat.toFixed(3) + ', ' + place.lon.toFixed(3) })));
+  }
+  function pickLookup(place) {
+    view.lookup = clone(place); view.lookupDate = null; view.query = '';
+    render();
+    $('main').scrollTop = 0;
+  }
+
+  var resultsToken = 0;
+  function updateResults() {
+    var list = $('lookup-results'), input = $('lookup-q');
+    if (!list || !input) return;
+    var query = input.value;
+    view.query = query;
+    var token = ++resultsToken;
+    list.textContent = '';
+    if (keyOf(query).length < 2) return;
+    if (!places.tiers[1]) {
+      if (places.failed) {
+        list.appendChild(h('li', { class: 'note', text: 'The list of places did not load. Check the connection, then type again.' }));
+        return;
+      }
+      list.appendChild(h('li', { class: 'note', text: 'Loading the list of places…' }));
+      loadTier(1).then(function () { if (token === resultsToken) updateResults(); });
+      return;
+    }
+    var found = searchPlaces(query);
+    found.forEach(function (hit) {
+      var place = placeFromRow(hit.row);
+      list.appendChild(placeButton(place, hit.alt ? matchedAlias(hit.row, query) : null, function () { pickLookup(place); }));
+    });
+    if (!found.length) list.appendChild(h('li', { class: 'note', text: places.tiers[2] ? 'No town by that name. Check the spelling, or enter its coordinates below.' : 'Nothing among the larger towns.' }));
+    if (!places.tiers[2]) {
+      list.appendChild(h('li', null, h('button', { class: 'chip-btn', type: 'button', id: 'lookup-more', text: 'Search smaller towns too',
+        onclick: function (ev) {
+          ev.currentTarget.textContent = 'Loading smaller towns…';
+          ev.currentTarget.disabled = true;
+          loadTier(2).then(function () {
+            if (places.tiers[2]) updateResults();
+            else { var more = $('lookup-more'); if (more) { more.disabled = false; more.textContent = 'Could not load them. Try again'; } }
+          });
+        } })));
+    }
+  }
+
+  function zoneOptions() {
+    var zones = [];
+    try { zones = Intl.supportedValuesOf('timeZone'); } catch (e) { zones = []; }
+    if (!zones.length && places.meta) zones = places.meta.tz.slice().sort();
+    if (!zones.length) zones = [deviceZone(), 'UTC'];
+    if (zones.indexOf('UTC') < 0) zones.push('UTC');
+    return zones;
+  }
+  // True where the page may ask for the phone's location: the installed app, not the page inside Claude.
+  function canUsePosition() {
+    try {
+      if (!navigator.geolocation || !window.isSecureContext) return false;
+      if (document.featurePolicy) return document.featurePolicy.allowsFeature('geolocation');
+      return window.self === window.top;
+    } catch (e) { return false; }
+  }
+
+  function distanceKm(lat1, lon1, lat2, lon2) {
+    var rad = Math.PI / 180, x = (lon2 - lon1) * rad * Math.cos(((lat1 + lat2) / 2) * rad), y = (lat2 - lat1) * rad;
+    return 6371 * Math.sqrt(x * x + y * y);
+  }
+  // The nearest larger town, to give a position a name. Needs the first list of places.
+  function nearestTown(lat, lon) {
+    var tier = places.tiers[1], best = null, bestKm = 1e9;
+    if (!tier) return null;
+    for (var i = 0; i < tier.rows.length; i++) {
+      var f = tier.rows[i];
+      if (f[8] === '1') continue;   // a neighbourhood: name the town, not the quarter
+      if (Math.abs(f[3] - lat) > 0.5 || Math.abs(f[4] - lon) > 0.8) continue;
+      var km = distanceKm(lat, lon, +f[3], +f[4]);
+      if (km < bestKm) { bestKm = km; best = f; }
+    }
+    return best && bestKm <= 40 ? { place: placeFromRow(best), km: bestKm } : null;
+  }
+  // Where the phone is now, as a place. Height comes from the GPS when it gives one (it is approximate).
+  function positionPlace(pos) {
+    var lat = +pos.coords.latitude.toFixed(4), lon = +pos.coords.longitude.toFixed(4);
+    var place = { name: 'Where I am now', region: '', cc: '', lat: lat, lon: lon, tz: deviceZone(), elev: null, gps: true };
+    var height = pos.coords.altitude;
+    if (typeof height === 'number' && isFinite(height) && height > 0 && height < 9000) place.elev = Math.round(height);
+    var near = nearestTown(lat, lon);
+    if (near) {
+      place.name = near.km < 3 ? near.place.name : 'Near ' + near.place.name;
+      place.region = near.place.region; place.cc = near.place.cc;
+      if (place.elev == null && near.km < 5 && near.place.elev != null) place.elev = near.place.elev;
+    }
+    return place;
+  }
+  function readPosition(onPlace, onFail) {
+    if (!canUsePosition()) { if (onFail) onFail(); return; }
+    loadTier(1).then(function () {
+      navigator.geolocation.getCurrentPosition(function (pos) { onPlace(positionPlace(pos)); },
+        function () { if (onFail) onFail(); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 300000 });
+    });
+  }
+  // When "my place" is the phone's own position, move it along as the phone moves.
+  var following = false;
+  function followPosition() {
+    if (!state.home || !state.home.gps || following) return;
+    following = true;
+    readPosition(function (place) {
+      following = false;
+      if (distanceKm(place.lat, place.lon, state.home.lat, state.home.lon) < 0.5 && place.tz === state.home.tz) return;
+      state.home = place;
+      saveStore();
+      if (!typing()) render();
+    }, function () { following = false; });
+  }
+
+  function renderLookup() {
+    var host = $('view-lookup');
+    host.textContent = '';
+    host.appendChild(h('h1', { class: 'plain', text: 'Zmanim for any place' }));
+    host.appendChild(h('p', { class: 'lead', text: 'Type a town in English or Hebrew, then pick it from the list.' }));
+    var input = h('input', { type: 'search', id: 'lookup-q', placeholder: 'Town or city', autocomplete: 'off', autocapitalize: 'words',
+      'aria-label': 'Town or city', value: view.query || '' });
+    var timer = null;
+    input.addEventListener('input', function () { places.failed = false; clearTimeout(timer); timer = setTimeout(updateResults, 140); });
+    input.addEventListener('focus', function () { loadTier(1); });
+    host.appendChild(h('div', { class: 'search' }, input));
+    host.appendChild(h('ul', { class: 'results', id: 'lookup-results' }));
+
+    if (view.lookup) {
+      var place = view.lookup, isHome = samePlace(place, state.home);
+      var savedIndex = -1;
+      state.saved.forEach(function (p, i) { if (samePlace(p, place)) savedIndex = i; });
+      var dayHost = h('div');
+      function drawDay() {
+        renderDay(dayHost, { id: 'lookup', loc: place, date: view.lookupDate, live: true, redraw: drawDay, onDate: function (ymd) { view.lookupDate = ymd; drawDay(); } });
+      }
+      var elevation = h('input', { type: 'number', id: 'lookup-elevation', min: '0', max: '9000', step: '1', inputmode: 'numeric',
+        value: place.elev == null ? '' : String(place.elev), placeholder: '0' });
+      elevation.addEventListener('change', function () {
+        var value = elevation.value === '' ? null : Math.max(0, Math.min(9000, Math.round(+elevation.value || 0)));
+        place.elev = value;
+        if (samePlace(place, state.home)) state.home.elev = value;
+        state.saved.forEach(function (p) { if (samePlace(p, place)) p.elev = value; });
+        saveStore();
+        drawDay();
+      });
+      host.appendChild(h('div', { class: 'place-card' },
+        h('h2', { text: place.name }),
+        h('p', { text: [placeSub(place), place.lat.toFixed(4) + ', ' + place.lon.toFixed(4)].filter(Boolean).join(' · ') }),
+        h('p', { text: 'It is now ' + timeText(Date.now(), place.tz) + ' there.' }),
+        h('p', null, h('label', { class: 'inline-field' }, 'Elevation', elevation, 'metres')),
+        h('div', { class: 'day-tools' },
+          isHome ? h('span', { class: 'note', text: 'This is your place.' })
+            : h('button', { class: 'chip-btn primary', type: 'button', text: 'Make this my place',
+              onclick: function () { state.home = clone(place); delete state.home.gps; state.chosen = true; saveStore(); view.date = null; location.hash = '#today'; render(); } }),
+          h('button', { class: 'chip-btn', type: 'button', id: 'lookup-favorite', text: savedIndex >= 0 ? 'Remove from favorites' : 'Add to favorites',
+            onclick: function () {
+              if (savedIndex >= 0) state.saved.splice(savedIndex, 1); else state.saved.push(favoriteOf(place));
+              saveStore(); render();
+            } }),
+          h('button', { class: 'chip-btn', type: 'button', text: 'Close', onclick: function () { view.lookup = null; render(); } }))));
+      host.appendChild(dayHost);
+      drawDay();
+      if (view.query) updateResults();
+      return;
+    }
+
+    host.appendChild(h('h2', { class: 'subhead', text: 'My place' }));
+    host.appendChild(h('ul', { class: 'results' }, placeButton(state.home, null, function () { pickLookup(state.home); })));
+    if (canUsePosition()) {
+      var status = h('span', { class: 'note' });
+      host.appendChild(h('div', { class: 'day-tools', style: 'justify-content:flex-start' },
+        h('button', { class: 'chip-btn primary', type: 'button', id: 'lookup-here', text: 'Follow this phone’s location', onclick: function () {
+          status.textContent = 'Finding where you are…';
+          readPosition(function (place) {
+            state.home = place; state.chosen = true; saveStore(); view.date = null; view.lookup = null;
+            if (location.hash === '#today') render(); else location.hash = '#today';
+          }, function () { status.textContent = 'The phone would not share its location. Search for the town instead.'; });
+        } }), status));
+    }
+    if (state.saved.length) {
+      host.appendChild(h('h2', { class: 'subhead', text: 'Favorite places' }));
+      host.appendChild(h('ul', { class: 'results' }, state.saved.map(function (p) { return placeButton(p, null, function () { pickLookup(p); }); })));
+    }
+
+    host.appendChild(h('h2', { class: 'subhead', text: 'By coordinates' }));
+    host.appendChild(h('p', { class: 'lead', text: 'For a place that is not in the list. Use decimal degrees: north and east are positive, south and west negative.' }));
+    var name = h('input', { type: 'text', id: 'mc-name', autocomplete: 'off', placeholder: 'For example: Bungalow colony' });
+    var lat = h('input', { type: 'number', id: 'mc-lat', step: 'any', min: '-90', max: '90', inputmode: 'decimal', placeholder: '41.6556' });
+    var lon = h('input', { type: 'number', id: 'mc-lon', step: 'any', min: '-180', max: '180', inputmode: 'decimal', placeholder: '-74.6893' });
+    var elev = h('input', { type: 'number', id: 'mc-elev', step: '1', min: '0', max: '9000', inputmode: 'numeric', placeholder: '0' });
+    var zone = h('select', { id: 'mc-zone' }, zoneOptions().map(function (z) { return h('option', { value: z, text: z.replace(/_/g, ' '), selected: z === deviceZone() }); }));
+    var problem = h('p', { class: 'note', role: 'alert' });
+    host.appendChild(h('form', { id: 'mc-form', novalidate: true, onsubmit: function (ev) {
+      ev.preventDefault();
+      var la = parseFloat(lat.value), lo = parseFloat(lon.value);
+      if (!(la >= -90 && la <= 90) || !(lo >= -180 && lo <= 180)) { problem.textContent = 'Enter a latitude between -90 and 90 and a longitude between -180 and 180.'; return; }
+      problem.textContent = '';
+      pickLookup({ name: name.value.trim() || la.toFixed(3) + ', ' + lo.toFixed(3), region: '', cc: '', lat: +la.toFixed(5), lon: +lo.toFixed(5),
+        tz: zone.value, elev: elev.value === '' ? null : Math.max(0, Math.round(+elev.value || 0)) });
+    } },
+    h('label', { class: 'field' }, 'Name', name),
+    h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Latitude', lat), h('label', { class: 'field' }, 'Longitude', lon)),
+    h('div', { class: 'grid2' }, h('label', { class: 'field' }, 'Elevation (metres)', elev), h('label', { class: 'field' }, 'Time zone', zone)),
+    problem,
+    h('button', { class: 'chip-btn primary', type: 'submit', text: 'Show zmanim' })));
+    if (view.query) updateResults();
+  }
+
+  // ---------- sheets ----------
+
+  var sheetRefresh = null;
+  function openSheet(title, build) {
+    $('sheet-title').textContent = title;
+    sheetRefresh = function () { var body = $('sheet-body'), top = body.scrollTop; body.textContent = ''; build(body); body.scrollTop = top; };
+    $('sheet').hidden = false;
+    sheetRefresh();
+    $('sheet-body').scrollTop = 0;
+    $('sheet-close').focus();
+  }
+  function closeSheet() { $('sheet').hidden = true; sheetRefresh = null; }
+
+  // A month of days to tap, with month and year lists and arrows to move between months.
+  function openDatePicker(current, today, onPick) {
+    var view = { y: current.y, m: current.m };
+    openSheet('Pick a date', function (body) {
+      function show(y, m) { while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; } view.y = y; view.m = m; if (sheetRefresh) sheetRefresh(); }
+      var monthList = h('select', { 'aria-label': 'Month', onchange: function () { show(view.y, Number(monthList.value)); } });
+      MONTHS.forEach(function (name, i) { monthList.appendChild(h('option', { value: String(i + 1), text: name })); });
+      monthList.value = String(view.m);
+      var yearList = h('select', { 'aria-label': 'Year', onchange: function () { show(Number(yearList.value), view.m); } });
+      var from = Math.min(today.y - 10, view.y), to = Math.max(today.y + 20, view.y);
+      for (var y = from; y <= to; y++) yearList.appendChild(h('option', { value: String(y), text: String(y) }));
+      yearList.value = String(view.y);
+      body.appendChild(h('div', { class: 'dp-head' },
+        h('button', { class: 'nav-btn dp-arrow', type: 'button', 'aria-label': 'Previous month', onclick: function () { show(view.y, view.m - 1); } }, chevron(-1)),
+        monthList, yearList,
+        h('button', { class: 'nav-btn dp-arrow', type: 'button', 'aria-label': 'Next month', onclick: function () { show(view.y, view.m + 1); } }, chevron(1))));
+      var grid = h('div', { class: 'dp-grid' });
+      ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Shab'].forEach(function (name) { grid.appendChild(h('div', { class: 'dp-dow', text: name })); });
+      var first = { y: view.y, m: view.m, d: 1 };
+      for (var i = 0; i < E.weekdayOf(first); i++) grid.appendChild(h('span'));
+      var count = E.daysInMonth(view.y, view.m);
+      for (var d = 1; d <= count; d++) (function (day) {
+        var cls = 'dp-day' + (E.sameYMD(day, today) ? ' today' : '') + (E.sameYMD(day, current) ? ' picked' : '') + (E.weekdayOf(day) === 6 ? ' shab' : '');
+        grid.appendChild(h('button', { class: cls, type: 'button', text: String(day.d), 'aria-label': longDate(day) + ' ' + day.y,
+          'aria-current': E.sameYMD(day, current) ? 'date' : null, onclick: function () { closeSheet(); onPick(day); } }));
+      })({ y: view.y, m: view.m, d: d });
+      body.appendChild(grid);
+      body.appendChild(h('div', { class: 'dp-foot' },
+        h('button', { class: 'chip-btn primary', type: 'button', text: 'Today', onclick: function () { closeSheet(); onPick(today); } })));
+    });
+  }
+  function changed() { saveStore(); render(); }
+
+  // Every opinion for one zman, with its time on that day; tapping one makes it the setting.
+  function openOpinions(key, loc, ymd) {
+    openSheet(ZMANIM[key].title, function (body) {
+      var current = state.settings[key], list = E.allOpinions(loc, ymd, state.settings, key);
+      var known = list.some(function (o) { return o.value === current; });
+      body.appendChild(h('p', { text: longDate(ymd) + ' in ' + loc.name + '. Tap an opinion to use it from now on.' }));
+      list.forEach(function (o) {
+        var chosen = known ? o.value === current : o.value === ZMANIM[key].fallback;
+        var shown = !E.isTime(o.time) ? '—' : o.duration ? E.formatLength(o.time, state.settings) : null;
+        body.appendChild(pickRow(o.label, chosen, shown || o.time, loc, function () { state.settings[key] = o.value; changedHere(); }));
+      });
+      if (key === 'sunrise' || key === 'sunset') {
+        body.appendChild(h('p', { text: 'Elevation for ' + loc.name + ': ' + (loc.elev > 0 ? Math.round(loc.elev) + ' metres' : 'none set, so both choices give the same time') +
+          '. You can change it on the Any place page.' + (key === 'sunrise'
+            ? ' The sunrise choice also decides whether the times counted through the day (shema, prayers, mincha, plag) use the elevation.' : '') }));
+      }
+    });
+  }
+
+  // One choice in a sheet: a round marker, its words and, when given, its time that day.
+  function pickRow(label, chosen, time, loc, onPick) {
+    var timeEl = h('span', { class: 'pick-time' });
+    if (typeof time === 'string') timeEl.textContent = time;
+    else if (E.isTime(time)) timeNode(time, loc.tz).forEach(function (n) { if (n) timeEl.appendChild(n); });
+    return h('button', { class: 'pick', type: 'button', 'aria-pressed': chosen ? 'true' : 'false', onclick: onPick },
+      h('span', { class: 'pick-dot' }), h('span', { class: 'pick-label', text: label }), timeEl);
+  }
+  function changedHere() { changed(); if (sheetRefresh) sheetRefresh(); }
+
+  // What a line would say on that day if some settings were different: for showing each choice's time.
+  function lineWith(id, loc, ymd, overrides) {
+    var settings = clone(state.settings);
+    for (var k in overrides) settings[k] = overrides[k];
+    var items = E.computeDay(loc, ymd, settings).items;
+    for (var i = 0; i < items.length; i++) if (items[i].id === id) return items[i];
+    return null;
+  }
+  function currentLine(item, loc, ymd) {
+    var line = lineWith(item.id, loc, ymd, {});
+    return h('div', { class: 'sheet-now' },
+      h('span', { text: longDate(ymd) + ' in ' + loc.name }),
+      h('b', null, (line || item).title + ' ', h('span', { class: 'pick-time' }, timeNode((line || item).time, loc.tz))));
+  }
+
+  // A line that has no opinion list of its own: fast and Shabbat ends and candle lighting have their own settings,
+  // everything else (a fast's start, the molad, a zman with one calculation) shows a short note on what it is based on.
+  function openLine(item, loc, ymd) {
+    if (item.id !== 'fast_begins' && item.setting === 'candles') return openCandles(item, loc, ymd);
+    openInfo(item, loc, basisOf(item));
+  }
+  function hasChoice(item) {
+    if (item.opinion) return ZMANIM[item.opinion].choices.length > 1;
+    return item.id !== 'fast_begins' && item.setting === 'candles';
+  }
+
+  function labelOf(key) {
+    var z = ZMANIM[key], v = state.settings[key];
+    var c = z.choices.filter(function (c) { return c[0] === v; })[0] || z.choices.filter(function (c) { return c[0] === z.fallback; })[0];
+    return c ? c[1] : '';
+  }
+  var DAY_GRA = 'A seasonal hour is one twelfth of the day, counted from sunrise to sunset (GRA).';
+  var EXPLAIN = {
+    shema: ['3 seasonal hours after sunrise.', DAY_GRA],
+    prayers: ['4 seasonal hours after sunrise.', DAY_GRA],
+    plug_hamincha: ['10¾ seasonal hours after sunrise, which is 1¼ seasonal hours before sunset.', DAY_GRA],
+    midday: ['The moment the sun is highest in the sky over this place, halfway along its path from east to west.'],
+    midnight: ['The moment the sun is lowest below the horizon, halfway through the night: about 12 hours after midday.'],
+    hour: ['One twelfth of the day, counted from sunrise to sunset (GRA). Shema, the morning prayers, plag haMincha and earliest mincha are counted in these hours.']
+  };
+  function basisOf(item) {
+    var s = state.settings;
+    if (item.opinion) {
+      var lines = (EXPLAIN[item.opinion] || [labelOf(item.opinion)]).slice();
+      if (item.opinion === 'shema' || item.opinion === 'prayers' || item.opinion === 'plug_hamincha' || item.opinion === 'hour') {
+        lines.push('Sunrise and sunset follow the Sunrise setting: ' + labelOf('sunrise').toLowerCase() + '.');
+      }
+      return { based: labelOf(item.opinion), lines: lines };
+    }
+    if (item.id === 'fast_begins' && item.setting === 'dawn') {
+      return { based: 'Dawn (עלות השחר): ' + labelOf('dawn'),
+        lines: ['A fast day begins at dawn, so this is the same time as the Dawn line. Changing Dawn changes it too.'] };
+    }
+    if (item.id === 'fast_begins' && item.setting === 'sunset') {
+      return { based: 'Sunset: ' + labelOf('sunset'),
+        lines: ['Tisha B’Av begins at sunset the evening before, so this is the same time as the Sunset line.'] };
+    }
+    if (item.id === 'fast_begins' && item.setting === 'candles') {
+      return { based: 'Candle lighting: ' + s.candles + ' minutes before sunset',
+        lines: ['Yom Kippur’s fast begins when the candles are lit. The minutes can be changed on the Candle lighting line.'] };
+    }
+    if (item.setting === 'nightfall') {
+      var why = {
+        fast_ends: 'A fast ends at nightfall',
+        shabbath_ends: 'Shabbat ends at nightfall (tzeit)',
+        festival_ends: item.title === 'Yom Kippur ends' ? 'Yom Kippur ends at nightfall (tzeit)' : 'The chag ends at nightfall (tzeit)',
+        candles: /Chanukah/.test(item.title) ? 'Chanukah candles are lit at nightfall' : 'Candles for the next day of chag are lit once it is night'
+      }[item.id] || item.title + ' is at nightfall';
+      if (item.id === 'candles' && /after Shabbat/.test(item.summary || '')) why = 'Chanukah candles are lit once Shabbat ends at nightfall';
+      return { based: 'Nightfall: ' + labelOf('nightfall'),
+        lines: [why + ', so this is the same time as the Nightfall line. Changing Nightfall changes it too.'] };
+    }
+    if (item.id === 'molad') {
+      return { based: 'The fixed Hebrew calendar',
+        lines: ['The molad is the moment of the new moon as the Hebrew calendar counts it, shown here in local time. There is nothing to choose.'] };
+    }
+    return { based: item.summary || '', lines: [] };
+  }
+
+  // A small card over the page; a tap anywhere, Escape, or Back closes it.
+  var infoLayer = null;
+  function openInfo(item, loc, basis) {
+    closeInfo();
+    var head = h('div', { class: 'info-head' }, h('b', { text: item.title }),
+      item.lengthText ? h('span', { class: 'pick-time', text: item.lengthText }) : h('span', { class: 'pick-time' }, timeNode(item.time, loc.tz)));
+    var card = h('div', { class: 'info-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': item.title, tabindex: '-1' }, head);
+    if (basis.based) card.appendChild(h('p', { class: 'info-based' }, h('span', { text: 'Based on' }), document.createTextNode(basis.based)));
+    basis.lines.forEach(function (line) { card.appendChild(h('p', { text: line })); });
+    card.appendChild(h('p', { class: 'info-close', text: 'Tap anywhere to close' }));
+    infoLayer = h('div', { class: 'info-layer', onclick: closeInfo }, card);
+    document.body.appendChild(infoLayer);
+    card.focus();
+  }
+  function closeInfo() {
+    if (infoLayer && infoLayer.parentNode) infoLayer.parentNode.removeChild(infoLayer);
+    infoLayer = null;
+  }
+
+  // Candle lighting before Shabbat, chag and Yom Kippur: how many minutes before sunset.
+  function openCandles(item, loc, ymd) {
+    openSheet(item.title, function (body) {
+      var s = state.settings;
+      body.appendChild(currentLine(item, loc, ymd));
+      body.appendChild(numberField('Minutes before sunset', 'line-candles', s.candles, 60, function (v) { s.candles = v; changedHere(); }));
+      body.appendChild(h('p', { text: 'Used before every Shabbat, chag and Yom Kippur, and for Chanukah candles on Friday, which are lit first. On other nights Chanukah candles are lit at nightfall. This is also in Settings.' }));
+    });
+  }
+
+  function selectField(label, id, options, current, onPick) {
+    var select = h('select', { id: id }, options.map(function (o) { return h('option', { value: o[0], text: o[1], selected: o[0] === current }); }));
+    select.addEventListener('change', function () { onPick(select.value); });
+    return h('label', { class: 'field' }, label, select);
+  }
+  function numberField(label, id, value, max, onPick) {
+    var input = h('input', { type: 'number', id: id, min: '0', max: String(max), step: '1', inputmode: 'numeric', value: String(value) });
+    input.addEventListener('change', function () { onPick(Math.max(0, Math.min(max, Math.round(+input.value || 0)))); });
+    return h('label', { class: 'field' }, label, input);
+  }
+  function switchField(label, id, checked, onPick) {
+    var input = h('input', { type: 'checkbox', id: id, checked: checked });
+    input.addEventListener('change', function () { onPick(input.checked); });
+    return h('label', { class: 'switch' }, label, input);
+  }
+  function setting(key) { return function (value) { state.settings[key] = value; changed(); }; }
+  function opinionOptions(key, current) {
+    return ZMANIM[key].choices.filter(function (c) { return c[3] !== 'hidden' || c[0] === current; }).map(function (c) { return [c[0], c[1]]; });
+  }
+
+  // ---------- favorite places ----------
+
+  // A favourite is a fixed point: a place that followed the GPS stops following once saved.
+  function favoriteOf(place) {
+    var fav = clone(place);
+    delete fav.gps;
+    return fav;
+  }
+  function favoriteIndex(place) {
+    for (var i = 0; i < state.saved.length; i++) if (samePlace(state.saved[i], place)) return i;
+    return -1;
+  }
+  function switchTo(place, follow) {
+    state.home = favoriteOf(place);
+    if (follow) state.home.gps = true;
+    state.chosen = true; view.date = null; saveStore();
+    closeSheet();
+    if (location.hash === '#today' || location.hash === '') render(); else location.hash = '#today';
+  }
+  // The next shown zman at a place, for a quick look without switching.
+  function nextAt(place) {
+    try {
+      var now = Date.now(), ymd = E.todayAt(place.tz, now);
+      var item = findNext(shownItems(E.computeDay(place, ymd, state.settings).items), now);
+      if (!item) item = findNext(shownItems(E.computeDay(place, E.addDays(ymd, 1), state.settings).items), now);
+      if (!item) return '';
+      var other = place.tz !== state.home.tz ? ' ' + zoneLabel(place.tz, item.time) : '';
+      return 'Next: ' + item.title.replace(/ \(.*\)$/, '') + ' ' + timeText(item.time, place.tz) + other;
+    } catch (e) { return ''; }
+  }
+
+  function openPlaces(editing) {
+    openSheet('Places', function (body) {
+      var home = state.home;
+
+      if (canUsePosition()) {
+        var status = h('p', { role: 'status' });
+        body.appendChild(h('ul', { class: 'results' }, h('li', { class: 'fav' + (home.gps ? ' is-current' : '') },
+          h('button', { class: 'place-btn', type: 'button', id: 'places-follow', onclick: function () {
+            status.textContent = 'Finding where you are…';
+            readPosition(function (place) { switchTo(place, true); },
+              function () { status.textContent = 'The phone didn’t share its location. Allow location for this app in the phone’s settings.'; });
+          } },
+          h('b', { text: 'Follow this phone’s location' }),
+          h('span', { text: home.gps ? 'On now · ' + home.name : 'Zmanim for wherever the phone is' })))));
+        body.appendChild(status);
+      }
+
+      body.appendChild(h('h3', { text: 'Favorites' }));
+      if (!state.saved.length) {
+        body.appendChild(h('p', { text: 'No favorites yet. Add the place you’re viewing, or find one on the Any place page and tap Add to favorites.' }));
+      } else if (editing) {
+        state.saved.forEach(function (place, i) {
+          var name = h('input', { type: 'text', id: 'fav-name-' + i, value: place.name, 'aria-label': 'Name for favorite ' + (i + 1), maxlength: '60' });
+          name.addEventListener('change', function () {
+            var text = name.value.trim();
+            if (!text) { name.value = place.name; return; }
+            if (samePlace(state.home, place) && !state.home.gps) state.home.name = text;
+            place.name = text; changed();
+          });
+          function move(by) {
+            var j = i + by;
+            if (j < 0 || j >= state.saved.length) return;
+            var item = state.saved.splice(i, 1)[0];
+            state.saved.splice(j, 0, item);
+            changed(); if (sheetRefresh) sheetRefresh();
+          }
+          body.appendChild(h('div', { class: 'fav-edit' }, name,
+            h('button', { type: 'button', 'aria-label': 'Move up', disabled: i === 0, onclick: function () { move(-1); } }, '↑'),
+            h('button', { type: 'button', 'aria-label': 'Move down', disabled: i === state.saved.length - 1, onclick: function () { move(1); } }, '↓'),
+            h('button', { type: 'button', class: 'fav-remove', text: 'Remove', onclick: function () {
+              state.saved.splice(i, 1); changed(); if (sheetRefresh) sheetRefresh();
+            } })));
+        });
+      } else {
+        var list = h('ul', { class: 'results' });
+        state.saved.forEach(function (place) {
+          var current = !home.gps && samePlace(place, home);
+          list.appendChild(h('li', { class: 'fav' + (current ? ' is-current' : '') },
+            h('button', { class: 'place-btn', type: 'button', 'aria-label': 'Switch to ' + place.name, onclick: function () { switchTo(place, false); } },
+              h('b', { text: place.name }),
+              h('span', { text: [current ? 'Showing now' : '', placeSub(place)].filter(Boolean).join(' · ') || place.lat.toFixed(3) + ', ' + place.lon.toFixed(3) }),
+              h('span', { class: 'next-up', text: nextAt(place) })),
+            h('button', { class: 'fav-look', type: 'button', 'aria-label': 'Look at ' + place.name + ' without switching', text: 'Look',
+              onclick: function () { closeSheet(); pickLookup(place); if (location.hash !== '#lookup') location.hash = '#lookup'; } })));
+        });
+        body.appendChild(list);
+        body.appendChild(h('p', { text: 'Tap a place to switch to it. Look shows its zmanim without switching.' }));
+      }
+
+      var actions = h('div', { class: 'sheet-actions' });
+      if (favoriteIndex(home) < 0) {
+        actions.appendChild(h('button', { class: 'chip-btn primary', type: 'button', id: 'places-add',
+          text: 'Add ' + home.name + ' to favorites', onclick: function () {
+            state.saved.push(favoriteOf(home)); changed(); if (sheetRefresh) sheetRefresh();
+          } }));
+      }
+      actions.appendChild(h('button', { class: 'chip-btn', type: 'button', id: 'places-find', text: 'Find another place', onclick: function () {
+        closeSheet(); view.lookup = null;
+        if (location.hash === '#lookup') render(); else location.hash = '#lookup';
+        setTimeout(function () { var q = $('lookup-q'); if (q) q.focus(); }, 50);
+      } }));
+      if (state.saved.length) {
+        actions.appendChild(h('button', { class: 'chip-btn', type: 'button', id: 'places-edit', text: editing ? 'Done editing' : 'Rename, reorder or remove',
+          onclick: function () { openPlaces(!editing); } }));
+      }
+      body.appendChild(actions);
+    });
+  }
+
+  function openSettings(focus) {
+    openSheet('Settings', function (body) {
+      var s = state.settings;
+      function section(id, title) { var el = h('h3', { id: 'set-sec-' + id, text: title }); body.appendChild(el); return el; }
+      function extra(key) { return selectField(EXTRA[key].title, 'set-' + key, EXTRA[key].choices, s[key], setting(key)); }
+
+      section('candles', 'Shabbat, chag and fasts');
+      body.appendChild(numberField('Candle lighting: minutes before sunset', 'set-candles', s.candles, 60, setting('candles')));
+      body.appendChild(h('p', { text: 'Shabbat, chag and Yom Kippur end at nightfall, and Chanukah candles are lit at nightfall (on Friday, before the Shabbat candles; after Shabbat, once it ends). A fast day begins at dawn, Tisha B’Av at sunset and Yom Kippur at candle lighting; fasts end at nightfall. Dawn, sunset and nightfall follow the opinions below.' }));
+
+      section('show', 'How times are shown');
+      body.appendChild(extra('clock'));
+      body.appendChild(switchField('Show seconds', 'set-seconds', s.seconds, setting('seconds')));
+      body.appendChild(switchField('Keep past times in full colour', 'set-past', s.past, setting('past')));
+      body.appendChild(switchField('Show the parsha of the week', 'set-parsha', s.parsha, setting('parsha')));
+      body.appendChild(extra('omer'));
+      body.appendChild(extra('schedule'));
+
+      section('shown', 'Zmanim to show');
+      body.appendChild(h('p', { text: 'Turn off any line you don’t want on the Today and Any place pages. Hidden lines are still worked out, so a hidden sunset or nightfall still sets when Shabbat and fasts end.' }));
+      OP.SHOWN.forEach(function (entry) {
+        body.appendChild(switchField(entry[1], 'set-show-' + entry[0], s.shown[entry[0]] !== false, function (on) {
+          s.shown[entry[0]] = on; changed();
+        }));
+      });
+
+      section('opinions', 'Opinions');
+      body.appendChild(h('p', { text: 'The names match the Halachic Times app’s settings. Only the opinions chosen for this app are offered.' }));
+      ['dawn', 'tallis', 'sunrise', 'shema', 'prayers', 'midday', 'earliest_mincha', 'mincha', 'plug_hamincha', 'sunset', 'nightfall',
+        'midnight', 'hour', 'eat_chametz', 'burn_chametz', 'levana_earliest', 'levana_latest'].forEach(function (key) {
+        var options = opinionOptions(key, s[key]);
+        if (options.length === 1) {
+          body.appendChild(h('div', { class: 'field' }, ZMANIM[key].title, h('span', { class: 'fixed-value', text: options[0][1] })));
+        } else {
+          body.appendChild(selectField(ZMANIM[key].title, 'set-' + key, options, s[key], setting(key)));
+        }
+      });
+
+      section('favorites', 'Favorite places');
+      body.appendChild(h('p', { text: state.saved.length
+        ? state.saved.length + (state.saved.length === 1 ? ' place saved: ' : ' places saved: ') + state.saved.map(function (p) { return p.name; }).join(', ') + '.'
+        : 'None yet. Tap the place name at the top of the screen to add the place you’re viewing.' }));
+      body.appendChild(h('button', { class: 'chip-btn', type: 'button', id: 'set-favorites', text: state.saved.length ? 'Rename, reorder or remove' : 'Open favorite places',
+        onclick: function () { openPlaces(state.saved.length > 0); } }));
+
+      section('copy', 'Passing these settings on');
+      var copyNote = h('p', { text: 'Copies your place and every choice above as text, to send to whoever looks after this app.' });
+      body.appendChild(copyNote);
+      body.appendChild(h('button', { class: 'chip-btn', type: 'button', id: 'set-copy', text: 'Copy my settings', onclick: function () {
+        var differs = {};
+        for (var k in s) if (JSON.stringify(s[k]) !== JSON.stringify(OP.DEFAULT_SETTINGS[k])) differs[k] = s[k];
+        var text = JSON.stringify({ place: state.home, changedFromDefaults: differs });
+        var done = function () { copyNote.textContent = 'Copied. Paste it into a message.'; };
+        var manual = function () {
+          copyNote.textContent = 'Copying is not allowed here. Select this text and copy it:';
+          var box = h('textarea', { id: 'set-copy-text', rows: '5', readonly: true, style: 'width:100%;margin-top:8px;font-size:13px' });
+          box.value = text;
+          copyNote.after(box);
+        };
+        try { navigator.clipboard.writeText(text).then(done, manual); } catch (e) { manual(); }
+      } }));
+      body.appendChild(h('button', { class: 'chip-btn', type: 'button', id: 'set-reset', text: 'Put every opinion back to the defaults', onclick: function () {
+        var keepShown = state.settings.shown;
+        state.settings = clone(OP.DEFAULT_SETTINGS);
+        state.settings.shown = keepShown;
+        changed();
+        if (sheetRefresh) sheetRefresh();
+      } }));
+
+      section('about', 'About');
+      body.appendChild(h('p', { text: 'Calculations by KosherZmanim, the JavaScript edition of Eliyahu Hershfeld’s KosherJava library. The rows, choices and defaults follow the Halachic Times app by Moshe Waisberg (Apache License 2.0). Places and time zones from GeoNames (CC BY 4.0).' }));
+      body.appendChild(h('p', { text: 'Computed times are a guide. Close to a deadline, leave a few minutes’ margin and follow your rav.' }));
+
+      if (focus) {
+        var target = $('set-sec-' + (focus === 'dawn' || focus === 'sunset' ? 'opinions' : focus));
+        if (target) setTimeout(function () { target.scrollIntoView({ block: 'start' }); }, 0);
+      }
+    });
+  }
+
+  // ---------- frame ----------
+
+  function render() {
+    live = null;
+    ['today', 'calendar', 'lookup'].forEach(function (tab) {
+      $('view-' + tab).hidden = tab !== view.tab;
+      if (tab === view.tab) $('tab-' + tab).setAttribute('aria-current', 'page'); else $('tab-' + tab).removeAttribute('aria-current');
+    });
+    $('bar-place-name').textContent = state.home.name;
+    $('bar-place-sub').textContent = (state.home.gps ? 'Following this phone' : (placeSub(state.home) || 'My place')) +
+      (state.home.elev > 0 && state.settings.sunrise !== 'sea' ? ' · ' + (state.home.gps ? 'about ' : '') + Math.round(state.home.elev) + ' m' : '');
+    if (view.tab === 'today') renderToday();
+    else if (view.tab === 'calendar') renderCalendar();
+    else renderLookup();
+  }
+
+  function route() {
+    var name = (location.hash || '').replace('#', '');
+    var tab = name === 'calendar' || name === 'lookup' ? name : 'today';
+    if (tab !== view.tab) $('main').scrollTop = 0;
+    view.tab = tab;
+    render();
+  }
+
+  // ---------- swiping ----------
+
+  // Sideways swipes on a day or a month move to the next or previous one. Vertical moves stay with the
+  // browser, which scrolls; swipes that start at the very edge are left to the phone's back gesture.
+  function setUpSwipes() {
+    var main = $('main'), drag = null;
+    main.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType === 'mouse' || !ev.isPrimary || !$('sheet').hidden) return;
+      var zone = ev.target.closest && ev.target.closest('.swipe-zone');
+      if (!zone || !zone.swipe || ev.target.closest('input,select,textarea,label.date-pick')) return;
+      if (ev.clientX < 20 || ev.clientX > window.innerWidth - 20) return;
+      drag = { zone: zone, x: ev.clientX, y: ev.clientY, t: ev.timeStamp, id: ev.pointerId, moving: false };
+    });
+    main.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      var dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+      if (!drag.moving) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3) { drag.moving = true; drag.zone.classList.add('dragging'); }
+        else if (Math.abs(dy) > 10) { drag = null; return; }
+        else return;
+      }
+      drag.zone.style.transform = 'translateX(' + (dx * 0.85).toFixed(1) + 'px)';
+      drag.zone.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
+    });
+    function finish(ev, cancelled) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      var d = drag, dx = ev.clientX - d.x, quick = Math.abs(dx) / Math.max(1, ev.timeStamp - d.t) > 0.45;
+      drag = null;
+      if (!d.moving) return;
+      d.zone.classList.remove('dragging');
+      swallowClick();
+      if (!cancelled && (Math.abs(dx) > 70 || (quick && Math.abs(dx) > 30))) {
+        var dir = dx < 0 ? 1 : -1;
+        d.zone.classList.add('leaving');
+        d.zone.style.transform = 'translateX(' + (dir > 0 ? -40 : 40) + '%)';
+        d.zone.style.opacity = '0';
+        setTimeout(function () {
+          d.zone.classList.remove('leaving');
+          d.zone.style.transform = ''; d.zone.style.opacity = '';
+          slideFrom = dir;
+          d.zone.swipe(dir);
+        }, 140);
+      } else {
+        d.zone.classList.add('settling');
+        d.zone.style.transform = ''; d.zone.style.opacity = '';
+        setTimeout(function () { d.zone.classList.remove('settling'); }, 200);
+      }
+    }
+    main.addEventListener('pointerup', function (ev) { finish(ev, false); });
+    main.addEventListener('pointercancel', function (ev) { finish(ev, true); });
+
+    // Arrow keys do the same on a computer.
+    document.addEventListener('keydown', function (ev) {
+      if ((ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      if (!$('sheet').hidden || /^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) return;
+      var zone = document.querySelector('.view:not([hidden]) .swipe-zone, .view.swipe-zone:not([hidden])');
+      if (!zone || !zone.swipe) return;
+      ev.preventDefault();
+      var dir = ev.key === 'ArrowRight' ? 1 : -1;
+      slideFrom = dir;
+      zone.swipe(dir);
+    });
+  }
+  // A drag must not also count as a tap on whatever row it started on.
+  function swallowClick() {
+    function stop(ev) { ev.stopPropagation(); ev.preventDefault(); }
+    window.addEventListener('click', stop, true);
+    setTimeout(function () { window.removeEventListener('click', stop, true); }, 350);
+  }
+
+  // The sheet can be pulled down by its top bar to close it.
+  function setUpSheetDrag() {
+    var head = document.querySelector('.sheet-grab'), box = document.querySelector('.sheet-box'), pull = null;
+    head.addEventListener('pointerdown', function (ev) {
+      if (ev.target.closest('button')) return;
+      pull = { y: ev.clientY, id: ev.pointerId };
+      try { head.setPointerCapture(ev.pointerId); } catch (e) { /* fine without */ }
+    });
+    head.addEventListener('pointermove', function (ev) {
+      if (!pull || ev.pointerId !== pull.id) return;
+      var dy = Math.max(0, ev.clientY - pull.y);
+      box.style.transform = 'translateY(' + dy + 'px)';
+    });
+    function end(ev) {
+      if (!pull || ev.pointerId !== pull.id) return;
+      var dy = ev.clientY - pull.y;
+      pull = null;
+      box.style.transition = 'transform .18s ease-out';
+      if (dy > 90) { box.style.transform = 'translateY(100%)'; setTimeout(function () { closeSheet(); box.style.transition = ''; box.style.transform = ''; }, 180); }
+      else { box.style.transform = ''; setTimeout(function () { box.style.transition = ''; }, 200); }
+    }
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+  }
+
+  function start(kept) {
+    loadStore();
+    if (!state.home) { state.home = guessHome(); state.chosen = false; }
+    if (kept && typeof kept === 'object') {
+      ['date', 'lookup', 'lookupDate', 'month', 'picked', 'query'].forEach(function (k) { if (kept[k] !== undefined) view[k] = kept[k]; });
+    }
+    $('bar-place').addEventListener('click', function () { openPlaces(false); });
+    $('bar-settings').addEventListener('click', function () { openSettings(null); });
+    $('sheet-close').addEventListener('click', closeSheet);
+    $('sheet').addEventListener('click', function (ev) { if (ev.target === $('sheet')) closeSheet(); });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      if (infoLayer) closeInfo(); else if (!$('sheet').hidden) closeSheet();
+    });
+    window.addEventListener('hashchange', route);
+    setUpSwipes();
+    setUpSheetDrag();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { if (!typing()) render(); followPosition(); } });
+    setInterval(tick, 1000);
+    route();
+    followPosition();
+  }
+
+  // A new version of the page reloads it; this hands back where the reader was.
+  var hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(function () { return { date: view.date, lookup: view.lookup, lookupDate: view.lookupDate, month: view.month, picked: view.picked, query: view.query }; });
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data ? hot.data : {});
+})();
