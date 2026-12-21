@@ -1287,6 +1287,45 @@
   function loadBM() { try { return JSON.parse(localStorage.getItem(BM_KEY)) || {}; } catch (e) { return {}; } }
   function saveBM() { try { localStorage.setItem(BM_KEY, JSON.stringify(view.bm)); } catch (e) { /* private mode */ } }
 
+  // Saved children: a name and the details of his birth, kept on this phone, with what they worked out to when saved.
+  var KIDS_KEY = 'zmanim-luach.children';
+  function loadKids() {
+    try {
+      var list = JSON.parse(localStorage.getItem(KIDS_KEY));
+      return Array.isArray(list) ? list.filter(function (k) {
+        return k && typeof k.id === 'string' && typeof k.name === 'string' && k.name && parseISO(k.date) && typeof k.night === 'boolean' && typeof k.israel === 'boolean';
+      }) : [];
+    } catch (e) { return []; }
+  }
+  function saveKids() { try { localStorage.setItem(KIDS_KEY, JSON.stringify(view.kids)); return true; } catch (e) { return false; } }
+  function cleanName(text) { return Array.from(String(text || '').replace(/\s+/g, ' ').trim()).slice(0, 40).join('').trim(); }
+  function bmIsrael(bm) { return typeof bm.israel === 'boolean' ? bm.israel : E.isInIsrael(state.home.lat, state.home.lon); }
+  function sameBirth(kid, bm) {
+    return !!kid && kid.date === bm.date && kid.night === bm.night && kid.israel === bmIsrael(bm) &&
+      (kid.place ? samePlace(kid.place, bm.place) : !bm.place);
+  }
+  // What a child's details work out to: the day he becomes bar mitzvah, his Shabbat and its parsha.
+  function kidOutcome(kid) {
+    var r = E.barMitzvah(parseISO(kid.date), kid.night), sh = kid.israel ? r.israel : r.diaspora;
+    return { r: r, hebrew: r.hebrew.hebrew, hebrewText: r.hebrew.text, date: isoOf(r.date), shabbat: isoOf(r.shabbat),
+      parsha: sh.parsha ? 'Parshat ' + sh.parsha : (sh.holiday ? 'Shabbat ' + sh.holiday : 'Shabbat'), parshaHebrew: sh.parshaHebrew || '',
+      readAt: kid.israel ? 'In Israel' : 'Outside Israel' };
+  }
+  function kidSnapshot(kid) {
+    var o = kidOutcome(kid);
+    return { hebrew: o.hebrew, hebrewText: o.hebrewText, date: o.date, shabbat: o.shabbat, parsha: o.parsha, parshaHebrew: o.parshaHebrew, readAt: o.readAt };
+  }
+  function kidInitial(name) { return (Array.from(name)[0] || '?').toUpperCase(); }
+  function monthDay(ymd) { return MONTHS[ymd.m - 1].slice(0, 3) + ' ' + ymd.d + ', ' + ymd.y; }
+  // The largest whole unit to a date, or since it: "In 11 years", "5 months ago", "Today!".
+  function countTo(today, date) {
+    var now = dayNumber(today), end = dayNumber(date);
+    if (now === end) return 'Today!';
+    var p = now < end ? between(today, date) : between(date, today);
+    var big = p.y ? p.y + (p.y === 1 ? ' year' : ' years') : p.m ? p.m + (p.m === 1 ? ' month' : ' months') : p.d + (p.d === 1 ? ' day' : ' days');
+    return now < end ? 'In ' + big : big + ' ago';
+  }
+
   function fullDate(ymd) { return longDate(ymd) + ', ' + ymd.y; }
 
   // Whole years, months and days from a to b (a <= b), counted on the calendar.
@@ -1317,14 +1356,59 @@
 
   var SUN_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M5.3 18.7L7 17M17 7l1.7-1.7"/></svg>';
   var MOON_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1z"/></svg>';
+  var STAR_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.6 5.5 6 .7-4.4 4.1 1.1 5.9L12 16.5l-5.3 2.9 1.1-5.9L3.4 9.4l6-.7z"/></svg>';
+  var STAR_FULL = STAR_SVG.replace('fill="none"', 'fill="currentColor"');
   function svgNode(markup) { var box = document.createElement('span'); box.className = 'bm-ico'; box.innerHTML = markup; return box; }
 
   function renderBarMitzvah() {
     var host = $('view-barmitzvah');
     if (!view.bm) view.bm = loadBM();
+    if (!view.kids) view.kids = loadKids();
     host.textContent = '';
     host.appendChild(h('h1', { class: 'plain' }, titleNodes('Bar mitzvah (בר מצוה)')));
     host.appendChild(h('p', { class: 'lead', text: 'Enter when and where he was born to find the Hebrew date he turns 13 and the parsha of his Shabbat.' }));
+
+    // saved children, soonest bar mitzvah first, then those already past
+    if (view.kids.length) {
+      var todayHere = E.todayAt(state.home.tz, Date.now()), nowDay = dayNumber(todayHere);
+      var rows = view.kids.map(function (kid) { var o = kidOutcome(kid); return { kid: kid, o: o, day: dayNumber(o.r.date) }; });
+      rows.sort(function (a, b) {
+        var ap = a.day < nowDay, bp = b.day < nowDay;
+        if (ap !== bp) return ap ? 1 : -1;
+        return ap ? b.day - a.day : a.day - b.day;
+      });
+      var homeIsrael = E.isInIsrael(state.home.lat, state.home.lon);
+      var kidList = h('ul', { class: 'bm-kid-list' });
+      rows.forEach(function (row) {
+        var kid = row.kid, o = row.o, past = row.day < nowDay;
+        var current = view.bm.child === kid.id && sameBirth(kid, view.bm);
+        kidList.appendChild(h('li', null, h('button', {
+          class: 'bm-kid' + (current ? ' is-current' : '') + (past ? ' is-past' : ''), type: 'button', 'data-kid': kid.id, 'aria-current': current ? 'true' : null,
+          onclick: function () { openKid(kid); } },
+          h('span', { class: 'bm-kid-badge', 'aria-hidden': 'true', text: kidInitial(kid.name) }),
+          h('span', { class: 'bm-kid-text' },
+            h('span', { class: 'bm-kid-top' }, h('b', { text: kid.name }), h('span', { class: 'bm-kid-count', text: countTo(todayHere, o.r.date) })),
+            h('span', { class: 'bm-kid-date' }, h('span', { lang: 'he', dir: 'rtl', text: o.hebrew }), ' · ' + monthDay(o.r.date)),
+            h('span', { class: 'bm-kid-parsha', text: o.parsha + (kid.israel !== homeIsrael ? ' (' + o.readAt.toLowerCase() + ')' : '') + ' · Shabbat ' + monthDay(o.r.shabbat) })))));
+      });
+      host.appendChild(h('section', { class: 'bm-kids', id: 'bm-kids', 'aria-labelledby': 'bm-kids-title' },
+        h('div', { class: 'bm-kids-head' },
+          h('h2', { id: 'bm-kids-title', text: 'Saved children' }),
+          h('button', { class: 'chip-btn', type: 'button', id: 'bm-new', text: '+ New child', onclick: newChild })),
+        kidList));
+    }
+    function openKid(kid) {
+      view.bm = { date: kid.date, night: kid.night, place: kid.place ? clone(kid.place) : null, israel: kid.israel, child: kid.id };
+      view.bmRemoved = null; view.bmJump = true;
+      saveBM(); renderBarMitzvah();
+    }
+    function newChild() {
+      view.bm = { date: '', night: null, place: view.bm.place || null };
+      view.bmRemoved = null;
+      saveBM(); renderBarMitzvah();
+      var input = $('bm-date');
+      if (input) { input.scrollIntoView({ block: 'center' }); input.focus(); }
+    }
 
     var date = h('input', { type: 'date', id: 'bm-date', min: '1900-01-01', max: '2200-12-31', value: view.bm.date || '', 'aria-describedby': 'bm-sun' });
     function choose(night) { view.bm.night = night; saveBM(); paintChoice(); update(true); }
@@ -1413,7 +1497,119 @@
 
     date.addEventListener('change', function () { view.bm.date = date.value; saveBM(); update(true); });
     date.addEventListener('input', function () { if (parseISO(date.value)) { view.bm.date = date.value; saveBM(); update(false); } });
-    update(false);
+    var jump = !!view.bmJump;
+    view.bmJump = false;
+    update(jump);
+
+    function findKid(id) { return view.kids.filter(function (k) { return k.id === id; })[0] || null; }
+    // The saved child these details belong to: the one opened from the list, or one saved with the same details.
+    function currentKid() {
+      var kid = view.bm.child ? findKid(view.bm.child) : null;
+      if (!kid) kid = view.kids.filter(function (k) { return sameBirth(k, view.bm); })[0] || null;
+      view.bm.child = kid ? kid.id : null;
+      return kid;
+    }
+    function draftKid() { return { date: view.bm.date, night: view.bm.night, place: view.bm.place ? clone(view.bm.place) : null, israel: bmIsrael(view.bm) }; }
+    // Re-draw the tab, keeping the save bar where it was on the screen (the list above it can grow or shrink).
+    function redraw() {
+      var main = document.querySelector('main'), bar = $('bm-save'), before = bar ? bar.getBoundingClientRect().top : null;
+      renderBarMitzvah();
+      var after = $('bm-save');
+      if (main && before !== null && after) main.scrollTop += after.getBoundingClientRect().top - before;
+    }
+    function storeKids(undo) {
+      if (saveKids()) return true;
+      undo();
+      alert('This phone did not let the app save. Check that the browser is not in private mode, then try again.');
+      return false;
+    }
+    function updateKid(kid) {
+      var old = clone(kid), d = draftKid();
+      kid.date = d.date; kid.night = d.night; kid.place = d.place; kid.israel = d.israel;
+      kid.outcome = kidSnapshot(kid); kid.updatedAt = new Date().toISOString();
+      if (!storeKids(function () { Object.keys(old).forEach(function (k) { kid[k] = old[k]; }); })) return;
+      view.bm.child = kid.id; view.bm.israel = kid.israel; saveBM(); redraw();
+    }
+    function removeKid(kid) {
+      var index = view.kids.indexOf(kid);
+      if (index < 0) return;
+      view.kids.splice(index, 1);
+      if (!storeKids(function () { view.kids.splice(index, 0, kid); })) return;
+      view.bmRemoved = { kid: kid, index: index };
+      view.bm.child = null; saveBM(); redraw();
+    }
+    function undoRemove() {
+      var gone = view.bmRemoved;
+      if (!gone) return;
+      view.kids.splice(Math.min(gone.index, view.kids.length), 0, gone.kid);
+      if (!storeKids(function () { view.kids.splice(view.kids.indexOf(gone.kid), 1); })) return;
+      view.bmRemoved = null; view.bm.child = gone.kid.id; saveBM(); redraw();
+    }
+    // The sheet that asks for his name: to save a new child, or to rename a saved one.
+    function nameSheet(kid) {
+      var shown = kid || draftKid(), o = kidOutcome(shown);
+      openSheet(kid ? 'Rename' : 'Save child', function (body) {
+        var input = h('input', { type: 'text', id: 'bm-kid-name', value: kid ? kid.name : '', maxlength: '40', autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'done', 'aria-describedby': 'bm-kid-err' });
+        var err = h('p', { class: 'bm-kid-err', id: 'bm-kid-err', role: 'alert' });
+        function submit(ev) {
+          ev.preventDefault();
+          var name = cleanName(input.value);
+          if (!name) { err.textContent = 'Type his name first.'; input.focus(); return; }
+          if (kid) {
+            var oldName = kid.name;
+            kid.name = name; kid.updatedAt = new Date().toISOString();
+            if (!storeKids(function () { kid.name = oldName; })) return;
+          } else {
+            var made = draftKid();
+            made.id = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+            made.name = name; made.savedAt = new Date().toISOString(); made.outcome = kidSnapshot(made);
+            view.kids.push(made);
+            if (!storeKids(function () { view.kids.pop(); })) return;
+            view.bm.child = made.id; view.bm.israel = made.israel; view.bmRemoved = null; saveBM();
+          }
+          closeSheet(); redraw();
+        }
+        body.appendChild(h('form', { class: 'bm-name-form', onsubmit: submit, novalidate: true },
+          h('div', { class: 'sheet-now bm-sum' },
+            h('span', { text: 'Becomes bar mitzvah' }),
+            h('b', { class: 'bm-sum-he', lang: 'he', text: o.hebrew }),
+            h('span', { text: o.hebrewText + ' · ' + fullDate(o.r.date) }),
+            h('span', { text: o.parsha + ' · ' + o.readAt })),
+          h('label', { class: 'field' }, 'His name', input), err,
+          h('p', { text: 'Saved on this phone only. Tap him under Saved children to see his date again.' }),
+          h('div', { class: 'sheet-actions' }, h('button', { class: 'chip-btn primary', type: 'submit', id: 'bm-kid-save', text: kid ? 'Save name' : 'Save child' }))));
+        setTimeout(function () { if (document.activeElement !== input) { input.focus(); if (kid) input.select(); } }, 80);
+      });
+    }
+    function saveBar(kid) {
+      var bar = h('section', { class: 'bm-save', id: 'bm-save', style: '--i:1' });
+      var gone = view.bmRemoved && sameBirth(view.bmRemoved.kid, view.bm) ? view.bmRemoved.kid : null;
+      if (kid && sameBirth(kid, view.bm)) {
+        bar.classList.add('is-saved');
+        bar.appendChild(svgNode(STAR_FULL));
+        bar.appendChild(h('span', { class: 'bm-save-text' }, h('b', { text: 'Saved as ' + kid.name }), h('span', { text: 'Under Saved children at the top' })));
+        bar.appendChild(h('span', { class: 'bm-save-acts' },
+          h('button', { class: 'chip-btn', type: 'button', id: 'bm-rename', text: 'Rename', onclick: function () { nameSheet(kid); } }),
+          h('button', { class: 'chip-btn bm-remove', type: 'button', id: 'bm-remove', text: 'Remove', 'aria-label': 'Remove ' + kid.name, onclick: function () { removeKid(kid); } })));
+      } else if (kid) {
+        bar.appendChild(svgNode(STAR_SVG));
+        bar.appendChild(h('span', { class: 'bm-save-text' }, h('b', { text: 'Changed from ' + kid.name + '’s saved details' }), h('span', { text: 'Update him, or save these as another child' })));
+        bar.appendChild(h('span', { class: 'bm-save-acts' },
+          h('button', { class: 'chip-btn primary', type: 'button', id: 'bm-update', text: 'Update ' + kid.name, onclick: function () { updateKid(kid); } }),
+          h('button', { class: 'chip-btn', type: 'button', id: 'bm-save-new', text: 'Save as new', onclick: function () { nameSheet(null); } })));
+      } else if (gone) {
+        bar.appendChild(svgNode(STAR_SVG));
+        bar.appendChild(h('span', { class: 'bm-save-text' }, h('b', { text: 'Removed ' + gone.name }), h('span', { text: 'No longer under Saved children' })));
+        bar.appendChild(h('span', { class: 'bm-save-acts' },
+          h('button', { class: 'chip-btn primary', type: 'button', id: 'bm-undo', text: 'Undo', onclick: undoRemove })));
+      } else {
+        bar.appendChild(svgNode(STAR_SVG));
+        bar.appendChild(h('span', { class: 'bm-save-text' }, h('b', { text: 'Save this child' }), h('span', { text: 'Add his name to find this date again' })));
+        bar.appendChild(h('span', { class: 'bm-save-acts' },
+          h('button', { class: 'chip-btn primary', type: 'button', id: 'bm-save-btn', text: 'Save', onclick: function () { nameSheet(null); } })));
+      }
+      return bar;
+    }
 
     function update(animate) {
       var birth = parseISO(view.bm.date || '');
@@ -1448,6 +1644,12 @@
       var inIsrael = typeof view.bm.israel === 'boolean' ? view.bm.israel : israelDefault;
       var today = E.todayAt(loc.tz, Date.now());
       results.classList.toggle('bm-animate', !!animate);
+      var kid = currentKid(), savedAs = sameBirth(kid, view.bm) ? kid : null;
+      Array.prototype.forEach.call(document.querySelectorAll('.bm-kid'), function (row) {
+        var on = !!savedAs && row.getAttribute('data-kid') === savedAs.id;
+        row.classList.toggle('is-current', on);
+        if (on) row.setAttribute('aria-current', 'true'); else row.removeAttribute('aria-current');
+      });
 
       // when he becomes bar mitzvah, and how far off that is
       var eveDay = E.computeDay(loc, r.eve, state.settings).items.filter(function (i) { return i.id === 'nightfall'; })[0];
@@ -1465,7 +1667,7 @@
         '<span class="bm-dot bm-dot-start"></span><span class="bm-dot bm-dot-now"></span><span class="bm-dot bm-dot-end"></span>';
       var hero = h('section', { class: 'bm-hero', style: '--i:0' },
         h('span', { class: 'bm-glow', 'aria-hidden': 'true' }),
-        h('p', { class: 'bm-kicker', text: 'Becomes bar mitzvah' }),
+        h('p', { class: 'bm-kicker', text: savedAs ? savedAs.name + ' becomes bar mitzvah' : 'Becomes bar mitzvah' }),
         h('p', { class: 'bm-he', lang: 'he', text: r.hebrew.hebrew }),
         h('p', { class: 'bm-en', text: r.hebrew.text }),
         h('p', { class: 'bm-civil', text: fullDate(r.date) }),
@@ -1474,6 +1676,7 @@
         timeline,
         h('div', { class: 'bm-line-labels' }, h('span', { text: 'Born ' + r.born.year }), h('span', { class: 'bm-count', text: count }), h('span', { text: '13' })));
       results.appendChild(hero);
+      results.appendChild(saveBar(kid));
 
       // his Shabbat
       var sh = inIsrael ? r.israel : r.diaspora, other = inIsrael ? r.diaspora : r.israel;
@@ -1488,7 +1691,7 @@
         place.appendChild(h('button', { type: 'button', role: 'radio', 'aria-checked': inIsrael === pair[0] ? 'true' : 'false', text: pair[1],
           onclick: function () { view.bm.israel = pair[0]; saveBM(); update(false); } }));
       });
-      var card = h('section', { class: 'bm-card bm-shabbat', style: '--i:1' },
+      var card = h('section', { class: 'bm-card bm-shabbat', style: '--i:2' },
         h('p', { class: 'bm-label', text: r.onShabbat ? 'His Shabbat: the same day' : 'His Shabbat' }),
         sh.parshaHebrew ? h('p', { class: 'bm-parsha-he', lang: 'he', text: sh.parshaHebrew }) : null,
         h('p', { class: 'bm-parsha', text: bigName }),
@@ -1502,11 +1705,11 @@
       results.appendChild(card);
 
       // born
-      results.appendChild(h('section', { class: 'bm-card bm-born', style: '--i:2' },
+      results.appendChild(h('section', { class: 'bm-card bm-born', style: '--i:3' },
         h('p', { class: 'bm-label', text: 'Born' }),
         h('p', { class: 'bm-born-he', lang: 'he', text: r.born.hebrew }),
         h('p', { class: 'bm-sub', text: r.born.text + ' · ' + fullDate(birth) + (view.bm.night ? ', at night' : ', during the day') + (view.bm.place ? ' · ' + view.bm.place.name : '') })));
-      if (r.rule && BM_RULES[r.rule]) results.appendChild(h('p', { class: 'bm-rule', style: '--i:3', text: BM_RULES[r.rule](r) }));
+      if (r.rule && BM_RULES[r.rule]) results.appendChild(h('p', { class: 'bm-rule', style: '--i:4', text: BM_RULES[r.rule](r) }));
       if (animate && hero.scrollIntoView) {
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         setTimeout(function () { hero.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); }, 120);
