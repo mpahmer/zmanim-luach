@@ -611,9 +611,10 @@
 
   // ---------- where the sun is ----------
 
-  // The sun's height above the horizon, in degrees, at a moment and place (NOAA's formulas, without
-  // refraction). Used only to draw the sky; the zmanim themselves come from KosherZmanim.
-  function solarAltitude(time, lat, lon) {
+  // Where the sun is at a moment and place: its height above the horizon and its compass direction
+  // (azimuth, clockwise from north), in degrees, by NOAA's formulas without refraction. Used to draw the
+  // sky and for the Trends table; the zmanim themselves come from KosherZmanim.
+  function solarPosition(time, lat, lon) {
     var rad = Math.PI / 180, T = (time / 86400000 + 2440587.5 - 2451545) / 36525;
     var L0 = (280.46646 + T * (36000.76983 + 0.0003032 * T)) % 360;
     var M = (357.52911 + T * (35999.05029 - 0.0001537 * T)) * rad;
@@ -626,9 +627,54 @@
     var y = Math.pow(Math.tan(eps / 2), 2), L = L0 * rad;
     var eqTime = 4 / rad * (y * Math.sin(2 * L) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(2 * L) - 0.5 * y * y * Math.sin(4 * L) - 1.25 * e * e * Math.sin(2 * M));
     var minutes = (((time % 86400000) + 86400000) % 86400000) / 60000;
-    var hourAngle = ((minutes + eqTime + 4 * lon) / 4 - 180) * rad, phi = lat * rad;
-    var cosZenith = Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(hourAngle);
-    return 90 - Math.acos(Math.max(-1, Math.min(1, cosZenith))) / rad;
+    var solarMinutes = (((minutes + eqTime + 4 * lon) % 1440) + 1440) % 1440;
+    var hourAngle = (solarMinutes / 4 - 180) * rad, phi = lat * rad;
+    var cosZenith = Math.max(-1, Math.min(1, Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(hourAngle)));
+    var zenith = Math.acos(cosZenith), azimuth = null, below = Math.cos(phi) * Math.sin(zenith);
+    if (Math.abs(below) > 1e-9) {
+      var turn = Math.acos(Math.max(-1, Math.min(1, (Math.sin(phi) * cosZenith - Math.sin(decl)) / below))) / rad;
+      azimuth = hourAngle > 0 ? (turn + 180) % 360 : (540 - turn) % 360;
+    }
+    return { altitude: 90 - zenith / rad, azimuth: azimuth };
+  }
+  function solarAltitude(time, lat, lon) { return solarPosition(time, lat, lon).altitude; }
+
+  // ---------- a run of days, for the Trends page ----------
+
+  // One line a day: sunrise, midday and sunset by the reader's settings, any other zmanim asked for, the
+  // length of the day, the sun's direction at sunrise and sunset and its height at midday, and the clock's
+  // offset from UTC (so a change to or from summer time can be marked).
+  var TREND_KEYS = ['dawn', 'tallis', 'sunrise', 'shema', 'prayers', 'midday', 'earliest_mincha', 'mincha', 'plug_hamincha', 'sunset', 'nightfall'];
+  function trendDays(loc, start, count, settings, keys) {
+    var rows = [], first = toDT(start, loc.tz), extra = (keys || []).filter(function (k) {
+      return TREND_KEYS.indexOf(k) >= 0 && k !== 'sunrise' && k !== 'midday' && k !== 'sunset';
+    });
+    var cal = makeCal(loc, start, settings);   // one calendar, moved a day at a time
+    for (var i = 0; i < count; i++) {
+      var noon = first.plus({ days: i }), ymd = ymdOf(noon);
+      cal.setDate(noon);
+      cal.ymd = ymd;
+      var t = {
+        sunrise: compute(cal, loc, 'sunrise', settings.sunrise).time,
+        midday: compute(cal, loc, 'midday', settings.midday).time,
+        sunset: compute(cal, loc, 'sunset', settings.sunset).time
+      };
+      for (var k = 0; k < extra.length; k++) {
+        var key = extra[k], found = compute(cal, loc, key, settings[key], { ymd: ymd, midday: t.midday });
+        if (key === 'dawn' && !isTime(found.time)) found = compute(cal, loc, 'dawn', '120_zmanis');
+        t[key] = found.time;
+      }
+      for (var name in t) if (!isTime(t[name])) t[name] = null;
+      var up = t.sunrise !== null ? solarPosition(t.sunrise, loc.lat, loc.lon) : null;
+      var down = t.sunset !== null ? solarPosition(t.sunset, loc.lat, loc.lon) : null;
+      rows.push({
+        ymd: ymd, weekday: noon.weekday % 7, offset: noon.offset, t: t,
+        length: t.sunrise !== null && t.sunset !== null && t.sunset > t.sunrise ? t.sunset - t.sunrise : null,
+        azimuthRise: up ? up.azimuth : null, azimuthSet: down ? down.azimuth : null,
+        altitude: t.midday !== null ? solarPosition(t.midday, loc.lat, loc.lon).altitude : null
+      });
+    }
+    return rows;
   }
 
   // ---------- showing a time ----------
@@ -651,10 +697,15 @@
     }
     return formatters[key];
   }
+  // Whether this phone's own clock is a 12-hour one: asked once, since asking is slow and a table of a year asks a thousand times.
+  var phoneUses12 = null;
   function uses12Hours(settings) {
     if (settings.clock === '12') return true;
     if (settings.clock === '24') return false;
-    try { return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; } catch (e) { return true; }
+    if (phoneUses12 === null) {
+      try { phoneUses12 = !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; } catch (e) { phoneUses12 = true; }
+    }
+    return phoneUses12;
   }
   // Returns {clock: '4:20', suffix: 'PM'} so the page can set the suffix smaller.
   function formatTime(time, zone, settings) {
@@ -678,7 +729,7 @@
   root.ZEngine = {
     computeDay: computeDay, allOpinions: allOpinions, dayInfo: dayInfo, calculateCandles: calculateCandles,
     isInIsrael: isInIsrael, scheduleFor: scheduleFor, addDays: addDays, sameYMD: sameYMD, todayAt: todayAt, toDT: toDT,
-    solarAltitude: solarAltitude, civilOf: civilOf, dayBounds: dayBounds, weekdayOf: weekdayOf, daysInMonth: daysInMonth, isTime: isTime, roundUp: roundUp, formatTime: formatTime, formatLength: formatLength,
+    solarAltitude: solarAltitude, solarPosition: solarPosition, trendDays: trendDays, TREND_KEYS: TREND_KEYS, civilOf: civilOf, dayBounds: dayBounds, weekdayOf: weekdayOf, daysInMonth: daysInMonth, isTime: isTime, roundUp: roundUp, formatTime: formatTime, formatLength: formatLength,
     uses12Hours: uses12Hours, omerText: omerText, barMitzvah: barMitzvah, hebrewNumber: hebrewNumber, monthName: monthName,
     MINUTE: MINUTE, HOUR: HOUR
   };
