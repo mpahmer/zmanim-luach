@@ -1,8 +1,16 @@
-/* Keeps the app usable offline. The cache name changes whenever any app file changes, so a new copy replaces the old one. */
-var CACHE = 'zmanim-luach-081ea491d6';
+/* Keeps the app usable offline. Each version of the app has its own saved copy, fetched whole when the version arrives. */
+var BUILD = 'f7829a7667', CACHE = 'zmanim-luach-' + BUILD;
 var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv"];
 self.addEventListener('install', function (event) {
-  event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+  // Each file is asked for by a name that carries the version, so no server along the way can hand back an older one.
+  event.waitUntil(caches.open(CACHE).then(function (cache) {
+    return Promise.all(SHELL.map(function (path) {
+      return fetch(path + '?v=' + BUILD, { cache: 'no-store' }).then(function (response) {
+        if (!response.ok) throw new Error(path + ': ' + response.status);
+        return cache.put(path, response);
+      });
+    }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (event) {
   event.waitUntil(caches.keys().then(function (names) {
@@ -25,9 +33,14 @@ self.addEventListener('fetch', function (event) {
     }));
     return;
   }
-  // The page and its scripts: take the newest when online, the saved copy when not.
-  event.respondWith(fetch(request).then(function (response) {
-    if (response && response.ok) { var copy = response.clone(); caches.open(CACHE).then(function (cache) { cache.put(request, copy); }); }
-    return response;
-  }).catch(function () { return caches.match(request).then(function (hit) { return hit || caches.match('index.html'); }); }));
+  // The page and its scripts: ask the server every time (never the browser's own short-lived copy);
+  // without a connection, the saved copy of this version.
+  event.respondWith(fetch(request.url, { cache: 'no-cache' }).then(function (response) {
+    if (response && (response.ok || response.status === 304)) return response;
+    throw new Error('status ' + (response && response.status));
+  }).catch(function () {
+    return caches.open(CACHE).then(function (cache) {
+      return cache.match(request, { ignoreSearch: true }).then(function (hit) { return hit || cache.match('index.html'); });
+    });
+  }));
 });

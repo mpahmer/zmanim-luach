@@ -1,3 +1,15 @@
+/* This file and the page that loaded it must be of one version; if not, fetch the page afresh (twice at most). */
+(function (build) {
+  var w = window;
+  if (w.ZL_BUILD === build || w.ZL_HEALING) return;
+  w.ZL_HEALING = true;
+  try {
+    var tries = +(sessionStorage.getItem('zl-heal') || 0);
+    if (tries >= 2) return;
+    sessionStorage.setItem('zl-heal', String(tries + 1));
+    location.replace(location.pathname + '?r=' + Date.now() + location.hash);
+  } catch (e) { /* no session storage: carry on with what loaded */ }
+})('f7829a7667');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * All the calculating is in engine.js; this file only decides what to show.
@@ -2238,8 +2250,9 @@
   function render() {
     live = null;
     ['today', 'calendar', 'lookup', 'barmitzvah', 'trends'].forEach(function (tab) {
-      var link = $(tab === 'trends' ? 'bar-trends' : 'tab-' + tab);
-      $('view-' + tab).hidden = tab !== view.tab;
+      var link = $(tab === 'trends' ? 'bar-trends' : 'tab-' + tab), page = $('view-' + tab);
+      if (!link || !page) return;   // a page saved before this tab existed
+      page.hidden = tab !== view.tab;
       if (tab === view.tab) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     });
     $('bar-place-name').textContent = state.home.name;
@@ -2255,7 +2268,7 @@
 
   function route() {
     var name = (location.hash || '').replace('#', '');
-    var tab = name === 'calendar' || name === 'lookup' || name === 'barmitzvah' || name === 'trends' ? name : 'today';
+    var tab = name === 'calendar' || name === 'lookup' || name === 'barmitzvah' || (name === 'trends' && $('view-trends') && $('bar-trends')) ? name : 'today';
     if (tab !== view.tab) $('main').scrollTop = 0;
     if (tab !== 'trends') view.back = tab;
     view.tab = tab;
@@ -2374,7 +2387,7 @@
     $('bar-place').addEventListener('click', function () { openPlaces(false); });
     $('bar-settings').addEventListener('click', function () { openSettings(null); });
     // Trends opens from the top bar; pressing it again goes back to the page it was opened from.
-    $('bar-trends').addEventListener('click', function (ev) {
+    if ($('bar-trends')) $('bar-trends').addEventListener('click', function (ev) {
       if (view.tab !== 'trends') return;
       ev.preventDefault();
       location.hash = view.back || 'today';

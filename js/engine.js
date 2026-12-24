@@ -1,3 +1,15 @@
+/* This file and the page that loaded it must be of one version; if not, fetch the page afresh (twice at most). */
+(function (build) {
+  var w = window;
+  if (w.ZL_BUILD === build || w.ZL_HEALING) return;
+  w.ZL_HEALING = true;
+  try {
+    var tries = +(sessionStorage.getItem('zl-heal') || 0);
+    if (tries >= 2) return;
+    sessionStorage.setItem('zl-heal', String(tries + 1));
+    location.replace(location.pathname + '?r=' + Date.now() + location.hash);
+  } catch (e) { /* no session storage: carry on with what loaded */ }
+})('f7829a7667');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
