@@ -1,5 +1,5 @@
 /* Keeps the app usable offline. Each version of the app has its own saved copy, fetched whole when the version arrives. */
-var BUILD = 'f7829a7667', CACHE = 'zmanim-luach-' + BUILD;
+var BUILD = '003791d54b', CACHE = 'zmanim-luach-' + BUILD;
 var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv"];
 self.addEventListener('install', function (event) {
   // Each file is asked for by a name that carries the version, so no server along the way can hand back an older one.
