@@ -34,7 +34,7 @@
     day: null, night: null, plan: null, t: 0, live: false, playing: false, mode: 'night', anchor: null,
     cam: { az: 180, alt: 38, fov: 110, roll: 0 },
     layers: { lines: true, names: true, mw: true, red: false },
-    tour: false, stop: -1, sel: null, compass: false, speak: false, h12: false
+    tour: false, stop: -1, sel: null, compass: false, h12: false
   };
 
   /* ---------- time in the chosen place ---------- */
@@ -612,7 +612,7 @@
   const sheet = $('sheet'), dock = $('dock');
   function showSheet(on) { sheet.hidden = !on; dock.hidden = on; requestAnimationFrame(() => { measureInsets(); request(); }); }
   function startTour(at) { glide = null; chaseT = null; state.tour = true; state.sel = null; state.live = false; state.playing = false; goStop(at || 0); }
-  function endTour() { anim = null; state.tour = false; state.stop = -1; hush(); showSheet(false); syncClock(); request(); }
+  function endTour() { anim = null; state.tour = false; state.stop = -1; showSheet(false); syncClock(); request(); }
   function goStop(i) {
     const stops = plan().stops; i = clamp(i, 0, stops.length - 1);
     state.stop = i; const s = stops[i];
@@ -623,7 +623,7 @@
     $('sheetWhere').hidden = !s.where;
     $('sheetFacts').hidden = true; $('sheetKind').hidden = true; $('sheetText').hidden = false; $('sheetText').textContent = s.text;
     $('aimBtn2').hidden = $('aimBtn').hidden;
-    $('progress').hidden = false; $('sheetActions').hidden = false; $('speakBtn').hidden = !('speechSynthesis' in window);
+    $('progress').hidden = false; $('sheetActions').hidden = false;
     $('progress').innerHTML = stops.map((x, j) => (j && x.label !== stops[j - 1].label ? '<i class="gap"></i>' : '') + `<i class="${j <= i ? 'done' : ''}"></i>`).join('');
     $('backBtn').disabled = i === 0;
     $('nextBtn').textContent = i === 0 ? 'Begin the tour' : i === stops.length - 1 ? 'Explore on your own' : i === stops.length - 2 ? 'Finish' : 'Next: ' + stops[i + 1].title;
@@ -633,49 +633,11 @@
     const v = s.view ? { az: s.view.az, fov: s.view.fov, alt: (S = (Math.sqrt(W * H) / 2) / Math.tan(s.view.fov * RAD / 4), homeAlt(insetBT)) } : { az: s.az, alt: clamp(s.alt, Math.max(8, s.fov * 0.2), 84), fov: s.fov };
     const jump = Math.abs(s.t - state.t);
     flyTo({ az: v.az, alt: v.alt, fov: v.fov, t: s.t }, jump > 20 * MIN ? 3600 : 1900);
-    if (state.speak) say(`${s.title}. ${$('sheetWhere').textContent}. ${s.text}`);
   }
   $('tourBtn').addEventListener('click', () => startTour(0));
   $('nextBtn').addEventListener('click', () => { if (state.stop >= plan().stops.length - 1) endTour(); else goStop(state.stop + 1); });
   $('backBtn').addEventListener('click', () => goStop(state.stop - 1));
   $('sheetClose').addEventListener('click', () => { if (state.tour) endTour(); else { state.sel = null; showSheet(false); request(); } });
-
-  // reading aloud, where the browser offers a voice
-  let sayRun = 0, sayTimer = 0, saying = [];                  // `saying` holds on to the sentences: some browsers fall silent if they are let go
-  function sayNote(text) { $('speakNote').textContent = text; $('speakNote').hidden = !text; }
-  function setSpeak(on) { state.speak = on; $('speakBtn').setAttribute('aria-pressed', on); }
-  function hush() {
-    sayRun++; clearTimeout(sayTimer); saying = []; sayNote('');
-    try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* no speech */ }
-  }
-  function sayFailed() { hush(); setSpeak(false); sayNote('This browser did not read aloud. Try opening the app in Safari or Chrome.'); }
-  function say(text) {
-    let synth, busy;
-    try { synth = window.speechSynthesis; busy = synth.speaking || synth.pending; } catch (e) { sayFailed(); return; }
-    hush(); const run = sayRun;
-    const go = () => {
-      if (run !== sayRun) return;
-      try {
-        const voices = synth.getVoices(), en = voices.filter(v => /^en/i.test(v.lang));
-        const voice = en.find(v => /^en[-_]GB/i.test(v.lang) && v.localService) || en.find(v => v.localService) || en[0];
-        saying = (text.match(/[^.!?]+(?:[.!?]+(?!\s|$)[^.!?]*)*[.!?]*["')]*\s*/g) || [text]).map(part => {      // a sentence at a time: long texts get cut off
-          const u = new SpeechSynthesisUtterance(part.trim()); u.lang = voice ? voice.lang : 'en-GB'; if (voice) u.voice = voice; u.rate = 0.95;
-          u.onstart = () => { if (run === sayRun) { clearTimeout(sayTimer); sayNote('Reading aloud. No sound? Turn the volume up, and on an iPhone turn silent mode off.'); } };
-          u.onerror = e => { if (run === sayRun && e.error !== 'canceled' && e.error !== 'interrupted') sayFailed(); };
-          return u;
-        });
-        saying[saying.length - 1].onend = () => { if (run === sayRun) sayNote(''); };
-        sayTimer = setTimeout(() => { if (run === sayRun) sayFailed(); }, 5000);      // nothing began: say so instead of staying silent
-        synth.resume(); saying.forEach(u => synth.speak(u));
-      } catch (e) { sayFailed(); }
-    };
-    // the first words must come straight from the tap; right after stopping others, an iPhone needs a moment or it drops them
-    if (busy) setTimeout(go, 150); else go();
-  }
-  $('speakBtn').addEventListener('click', () => {
-    setSpeak(!state.speak);
-    if (state.speak && state.tour) { const s = plan().stops[state.stop]; say(`${s.title}. ${$('sheetWhere').textContent}. ${s.text}`); } else hush();
-  });
 
   /* ---------- tapping an object: its entry from the library in guide.js ---------- */
   const G = window.SKY_GUIDE || { kinds: {}, dso: {}, con: {}, star: {}, body: {} };
@@ -723,7 +685,7 @@
     $('sheetText').textContent = note; $('sheetText').hidden = !note;
     const kn = $('sheetKind'), ke = G.kinds[kindKey]; kn.textContent = ''; kn.hidden = !ke;
     if (ke) { const st = document.createElement('strong'); st.textContent = ke[0] + ' '; kn.append(st, ke[1] + (kindKey === 'star' && G.kinds.magnitude ? ' ' + G.kinds.magnitude : '')); }
-    $('progress').hidden = true; $('sheetActions').hidden = true; $('speakBtn').hidden = true; $('aimBtn2').hidden = true;
+    $('progress').hidden = true; $('sheetActions').hidden = true; $('aimBtn2').hidden = true;
     $('sheetBody').scrollTop = 0;
     showSheet(true);
   }
