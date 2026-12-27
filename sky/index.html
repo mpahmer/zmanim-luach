@@ -23,7 +23,7 @@
   --pad:max(14px,env(safe-area-inset-left)); color-scheme:dark;
 }
 *{box-sizing:border-box}
-html,body{height:100%;margin:0;overflow:hidden;background:var(--ink);color:var(--text);font:400 17px/1.5 var(--body);-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;touch-action:pan-x pan-y;background:var(--ink);color:var(--text);font:400 17px/1.5 var(--body);-webkit-tap-highlight-color:transparent}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -34,7 +34,7 @@ button{cursor:pointer}
 <body>
 
 <style>
-#sky{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:grab}
 #sky.dragging{cursor:grabbing}
 #red{position:fixed;inset:0;background:#ff1a00;mix-blend-mode:multiply;pointer-events:none;z-index:50}
 .embed #locBtn{display:none}
@@ -190,6 +190,7 @@ button{cursor:pointer}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </div>
+  <p class="note" id="speakNote" role="status" hidden></p>
   <div class="sheet-body" id="sheetBody">
     <h2 id="sheetTitle"></h2>
     <p class="where" id="sheetWhere"></p>
@@ -275,7 +276,7 @@ button{cursor:pointer}
   <div class="card">
     <div class="row"><h2 id="helpTitle">What is on the map</h2>
       <button class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-    <p class="note" style="font-size:16px;color:var(--text)">Tap any star, planet, circle or name to read what it is. Drag to look around and pinch to zoom in; more names appear as you zoom.</p>
+    <p class="note" style="font-size:16px;color:var(--text)">Tap any star, planet, circle or name to read what it is. Drag with one finger to turn the sky, and pinch with two to zoom; more names appear as you zoom.</p>
     <div>
       <div class="keyrow"><svg viewBox="0 0 36 24" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="2.4" fill="currentColor" stroke="none"/><circle cx="29" cy="12" r="4" fill="currentColor" stroke="none"/></svg><p><strong>Stars</strong> A bigger dot is a brighter star. The tint is the star's real colour: blue-white stars are the hottest, orange ones the coolest.</p></div>
       <div class="keyrow"><svg viewBox="0 0 36 24" width="36" height="24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 18 14 8l8 6 10-9" stroke-opacity=".7"/></svg><p><strong>Lines</strong> Join the stars of a constellation into its traditional figure. They are not really in the sky.</p></div>
@@ -292,11 +293,11 @@ button{cursor:pointer}
   </div>
 </div>
 
-<script src="sky-data.js?v=bfb3c159ac"></script>
-<script src="astro.js?v=bfb3c159ac"></script>
-<script src="catalog.js?v=bfb3c159ac"></script>
-<script src="tour.js?v=bfb3c159ac"></script>
-<script src="guide.js?v=bfb3c159ac"></script>
-<script src="app.js?v=bfb3c159ac"></script>
+<script src="sky-data.js?v=95f682468c"></script>
+<script src="astro.js?v=95f682468c"></script>
+<script src="catalog.js?v=95f682468c"></script>
+<script src="tour.js?v=95f682468c"></script>
+<script src="guide.js?v=95f682468c"></script>
+<script src="app.js?v=95f682468c"></script>
 </body>
 </html>

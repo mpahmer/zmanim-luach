@@ -641,12 +641,39 @@
   $('sheetClose').addEventListener('click', () => { if (state.tour) endTour(); else { state.sel = null; showSheet(false); request(); } });
 
   // reading aloud, where the browser offers a voice
-  function hush() { try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* no speech */ } }
+  let sayRun = 0, sayTimer = 0, saying = [];                  // `saying` holds on to the sentences: some browsers fall silent if they are let go
+  function sayNote(text) { $('speakNote').textContent = text; $('speakNote').hidden = !text; }
+  function setSpeak(on) { state.speak = on; $('speakBtn').setAttribute('aria-pressed', on); }
+  function hush() {
+    sayRun++; clearTimeout(sayTimer); saying = []; sayNote('');
+    try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* no speech */ }
+  }
+  function sayFailed() { hush(); setSpeak(false); sayNote('This browser did not read aloud. Try opening the app in Safari or Chrome.'); }
   function say(text) {
-    try { hush(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 0.95; speechSynthesis.speak(u); } catch (e) { /* no speech */ }
+    let synth, busy;
+    try { synth = window.speechSynthesis; busy = synth.speaking || synth.pending; } catch (e) { sayFailed(); return; }
+    hush(); const run = sayRun;
+    const go = () => {
+      if (run !== sayRun) return;
+      try {
+        const voices = synth.getVoices(), en = voices.filter(v => /^en/i.test(v.lang));
+        const voice = en.find(v => /^en[-_]GB/i.test(v.lang) && v.localService) || en.find(v => v.localService) || en[0];
+        saying = (text.match(/[^.!?]+(?:[.!?]+(?!\s|$)[^.!?]*)*[.!?]*["')]*\s*/g) || [text]).map(part => {      // a sentence at a time: long texts get cut off
+          const u = new SpeechSynthesisUtterance(part.trim()); u.lang = voice ? voice.lang : 'en-GB'; if (voice) u.voice = voice; u.rate = 0.95;
+          u.onstart = () => { if (run === sayRun) { clearTimeout(sayTimer); sayNote('Reading aloud. No sound? Turn the volume up, and on an iPhone turn silent mode off.'); } };
+          u.onerror = e => { if (run === sayRun && e.error !== 'canceled' && e.error !== 'interrupted') sayFailed(); };
+          return u;
+        });
+        saying[saying.length - 1].onend = () => { if (run === sayRun) sayNote(''); };
+        sayTimer = setTimeout(() => { if (run === sayRun) sayFailed(); }, 5000);      // nothing began: say so instead of staying silent
+        synth.resume(); saying.forEach(u => synth.speak(u));
+      } catch (e) { sayFailed(); }
+    };
+    // the first words must come straight from the tap; right after stopping others, an iPhone needs a moment or it drops them
+    if (busy) setTimeout(go, 150); else go();
   }
   $('speakBtn').addEventListener('click', () => {
-    state.speak = !state.speak; $('speakBtn').setAttribute('aria-pressed', state.speak);
+    setSpeak(!state.speak);
     if (state.speak && state.tour) { const s = plan().stops[state.stop]; say(`${s.title}. ${$('sheetWhere').textContent}. ${s.text}`); } else hush();
   });
 
@@ -702,7 +729,7 @@
   }
 
   /* ---------- pointer, wheel and keyboard ---------- */
-  const ptrs = new Map(); let moved = 0, downAt = 0, pinch = 0;
+  const ptrs = new Map(); let moved = 0, downAt = 0, grip = null;   // grip: the middle of two fingers and how far apart they are
   const degPerPx = () => 2 / S * DEG;
   function pan(dx, dy) {
     const c = state.cam, k = degPerPx();
@@ -711,21 +738,44 @@
     anim = null; request();
   }
   function zoom(f) { state.cam.fov = clamp(state.cam.fov * f, 4, 150); anim = null; request(); }
+  function twoFingers() {
+    if (ptrs.size < 2) return null;
+    const [a, b] = [...ptrs.values()], r = canvas.getBoundingClientRect();
+    return { x: (a[0] + b[0]) / 2 - r.left, y: (a[1] + b[1]) / 2 - r.top, d: Math.max(30, Math.hypot(a[0] - b[0], a[1] - b[1])) };
+  }
+  function pinchTo(g) { // zoom about the fingers and turn the sky with them, so what is under them stays under them
+    const s0 = S; zoom(grip.d / g.d); setView();
+    const k = S / s0;
+    if (!state.compass) pan(g.x - cx - (grip.x - cx) * k, g.y - cy - (grip.y - cy) * k);
+    grip = g;
+  }
+  /* A phone does not always report a finger being lifted (a system gesture or a notification can swallow it).
+     A finger wrongly kept here would turn every later one-finger drag into a pinch, so forget it at the first chance. */
+  function forget(keepId) {
+    for (const id of [...ptrs.keys()]) if (id !== keepId) ptrs.delete(id);
+    grip = null; if (!ptrs.size) canvas.classList.remove('dragging');
+  }
   canvas.addEventListener('pointerdown', e => {
-    canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptrs.size === 1) { moved = 0; downAt = performance.now(); }
-    if (ptrs.size === 2) { const p = [...ptrs.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); moved = 99; }
+    if (e.isPrimary) forget();                               // the first finger down: no other can still be on the screen
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* already lifted */ }
+    if (ptrs.size === 1) { moved = 0; downAt = performance.now(); } else moved = 99;
+    grip = twoFingers();
     canvas.classList.add('dragging');
   });
+  canvas.addEventListener('touchstart', e => { if (e.touches.length === 1 && ptrs.size > 1) forget([...ptrs.keys()].pop()); }, { passive: true });
+  for (const type of ['touchmove', 'gesturestart', 'gesturechange']) canvas.addEventListener(type, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // iPhone: never zoom the page itself
+  window.addEventListener('blur', () => forget());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) forget(); });
   canvas.addEventListener('pointermove', e => {
     const prev = ptrs.get(e.pointerId); if (!prev) return;
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptrs.size === 1) { const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 6) pan(dx, dy); }
-    else if (ptrs.size === 2) { const p = [...ptrs.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); if (pinch > 0 && d > 0) zoom(pinch / d); pinch = d; }
+    else if (grip) pinchTo(twoFingers());
   });
   const up = e => {
     if (!ptrs.has(e.pointerId)) return;
-    ptrs.delete(e.pointerId); if (!ptrs.size) canvas.classList.remove('dragging');
+    ptrs.delete(e.pointerId); grip = twoFingers(); if (!ptrs.size) canvas.classList.remove('dragging');
     if (e.type === 'pointerup' && moved <= 6 && performance.now() - downAt < 500 && !state.tour) {
       const r = canvas.getBoundingClientRect(), ro = state.compass ? state.cam.roll : 0, ux = e.clientX - r.left - cx, uy = e.clientY - r.top - cy;
       const x = cx + ux * Math.cos(ro) + uy * Math.sin(ro), y = cy - ux * Math.sin(ro) + uy * Math.cos(ro);   // undo the turn of the picture
@@ -739,7 +789,7 @@
       request();
     }
   };
-  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture', up);
   canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
   document.addEventListener('keydown', e => {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !$('locModal').hidden || !$('layersModal').hidden || !$('helpModal').hidden) { if (e.key === 'Escape') closeModals(); return; }
