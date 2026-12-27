@@ -34,7 +34,7 @@
     day: null, night: null, plan: null, t: 0, live: false, playing: false, mode: 'night', anchor: null,
     cam: { az: 180, alt: 38, fov: 110, roll: 0 },
     layers: { lines: true, names: true, mw: true, red: false },
-    tour: false, stop: -1, sel: null, compass: false, speak: false, h12: false
+    tour: false, stop: -1, sel: null, compass: false, h12: false
   };
 
   /* ---------- time in the chosen place ---------- */
@@ -612,7 +612,7 @@
   const sheet = $('sheet'), dock = $('dock');
   function showSheet(on) { sheet.hidden = !on; dock.hidden = on; requestAnimationFrame(() => { measureInsets(); request(); }); }
   function startTour(at) { glide = null; chaseT = null; state.tour = true; state.sel = null; state.live = false; state.playing = false; goStop(at || 0); }
-  function endTour() { anim = null; state.tour = false; state.stop = -1; hush(); showSheet(false); syncClock(); request(); }
+  function endTour() { anim = null; state.tour = false; state.stop = -1; showSheet(false); syncClock(); request(); }
   function goStop(i) {
     const stops = plan().stops; i = clamp(i, 0, stops.length - 1);
     state.stop = i; const s = stops[i];
@@ -623,7 +623,7 @@
     $('sheetWhere').hidden = !s.where;
     $('sheetFacts').hidden = true; $('sheetKind').hidden = true; $('sheetText').hidden = false; $('sheetText').textContent = s.text;
     $('aimBtn2').hidden = $('aimBtn').hidden;
-    $('progress').hidden = false; $('sheetActions').hidden = false; $('speakBtn').hidden = !('speechSynthesis' in window);
+    $('progress').hidden = false; $('sheetActions').hidden = false;
     $('progress').innerHTML = stops.map((x, j) => (j && x.label !== stops[j - 1].label ? '<i class="gap"></i>' : '') + `<i class="${j <= i ? 'done' : ''}"></i>`).join('');
     $('backBtn').disabled = i === 0;
     $('nextBtn').textContent = i === 0 ? 'Begin the tour' : i === stops.length - 1 ? 'Explore on your own' : i === stops.length - 2 ? 'Finish' : 'Next: ' + stops[i + 1].title;
@@ -633,22 +633,11 @@
     const v = s.view ? { az: s.view.az, fov: s.view.fov, alt: (S = (Math.sqrt(W * H) / 2) / Math.tan(s.view.fov * RAD / 4), homeAlt(insetBT)) } : { az: s.az, alt: clamp(s.alt, Math.max(8, s.fov * 0.2), 84), fov: s.fov };
     const jump = Math.abs(s.t - state.t);
     flyTo({ az: v.az, alt: v.alt, fov: v.fov, t: s.t }, jump > 20 * MIN ? 3600 : 1900);
-    if (state.speak) say(`${s.title}. ${$('sheetWhere').textContent}. ${s.text}`);
   }
   $('tourBtn').addEventListener('click', () => startTour(0));
   $('nextBtn').addEventListener('click', () => { if (state.stop >= plan().stops.length - 1) endTour(); else goStop(state.stop + 1); });
   $('backBtn').addEventListener('click', () => goStop(state.stop - 1));
   $('sheetClose').addEventListener('click', () => { if (state.tour) endTour(); else { state.sel = null; showSheet(false); request(); } });
-
-  // reading aloud, where the browser offers a voice
-  function hush() { try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* no speech */ } }
-  function say(text) {
-    try { hush(); const u = new SpeechSynthesisUtterance(text); u.lang = 'en-GB'; u.rate = 0.95; speechSynthesis.speak(u); } catch (e) { /* no speech */ }
-  }
-  $('speakBtn').addEventListener('click', () => {
-    state.speak = !state.speak; $('speakBtn').setAttribute('aria-pressed', state.speak);
-    if (state.speak && state.tour) { const s = plan().stops[state.stop]; say(`${s.title}. ${$('sheetWhere').textContent}. ${s.text}`); } else hush();
-  });
 
   /* ---------- tapping an object: its entry from the library in guide.js ---------- */
   const G = window.SKY_GUIDE || { kinds: {}, dso: {}, con: {}, star: {}, body: {} };
@@ -696,13 +685,13 @@
     $('sheetText').textContent = note; $('sheetText').hidden = !note;
     const kn = $('sheetKind'), ke = G.kinds[kindKey]; kn.textContent = ''; kn.hidden = !ke;
     if (ke) { const st = document.createElement('strong'); st.textContent = ke[0] + ' '; kn.append(st, ke[1] + (kindKey === 'star' && G.kinds.magnitude ? ' ' + G.kinds.magnitude : '')); }
-    $('progress').hidden = true; $('sheetActions').hidden = true; $('speakBtn').hidden = true; $('aimBtn2').hidden = true;
+    $('progress').hidden = true; $('sheetActions').hidden = true; $('aimBtn2').hidden = true;
     $('sheetBody').scrollTop = 0;
     showSheet(true);
   }
 
   /* ---------- pointer, wheel and keyboard ---------- */
-  const ptrs = new Map(); let moved = 0, downAt = 0, pinch = 0;
+  const ptrs = new Map(); let moved = 0, downAt = 0, grip = null;   // grip: the middle of two fingers and how far apart they are
   const degPerPx = () => 2 / S * DEG;
   function pan(dx, dy) {
     const c = state.cam, k = degPerPx();
@@ -711,21 +700,44 @@
     anim = null; request();
   }
   function zoom(f) { state.cam.fov = clamp(state.cam.fov * f, 4, 150); anim = null; request(); }
+  function twoFingers() {
+    if (ptrs.size < 2) return null;
+    const [a, b] = [...ptrs.values()], r = canvas.getBoundingClientRect();
+    return { x: (a[0] + b[0]) / 2 - r.left, y: (a[1] + b[1]) / 2 - r.top, d: Math.max(30, Math.hypot(a[0] - b[0], a[1] - b[1])) };
+  }
+  function pinchTo(g) { // zoom about the fingers and turn the sky with them, so what is under them stays under them
+    const s0 = S; zoom(grip.d / g.d); setView();
+    const k = S / s0;
+    if (!state.compass) pan(g.x - cx - (grip.x - cx) * k, g.y - cy - (grip.y - cy) * k);
+    grip = g;
+  }
+  /* A phone does not always report a finger being lifted (a system gesture or a notification can swallow it).
+     A finger wrongly kept here would turn every later one-finger drag into a pinch, so forget it at the first chance. */
+  function forget(keepId) {
+    for (const id of [...ptrs.keys()]) if (id !== keepId) ptrs.delete(id);
+    grip = null; if (!ptrs.size) canvas.classList.remove('dragging');
+  }
   canvas.addEventListener('pointerdown', e => {
-    canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptrs.size === 1) { moved = 0; downAt = performance.now(); }
-    if (ptrs.size === 2) { const p = [...ptrs.values()]; pinch = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); moved = 99; }
+    if (e.isPrimary) forget();                               // the first finger down: no other can still be on the screen
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* already lifted */ }
+    if (ptrs.size === 1) { moved = 0; downAt = performance.now(); } else moved = 99;
+    grip = twoFingers();
     canvas.classList.add('dragging');
   });
+  canvas.addEventListener('touchstart', e => { if (e.touches.length === 1 && ptrs.size > 1) forget([...ptrs.keys()].pop()); }, { passive: true });
+  for (const type of ['touchmove', 'gesturestart', 'gesturechange']) canvas.addEventListener(type, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // iPhone: never zoom the page itself
+  window.addEventListener('blur', () => forget());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) forget(); });
   canvas.addEventListener('pointermove', e => {
     const prev = ptrs.get(e.pointerId); if (!prev) return;
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
     if (ptrs.size === 1) { const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 6) pan(dx, dy); }
-    else if (ptrs.size === 2) { const p = [...ptrs.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); if (pinch > 0 && d > 0) zoom(pinch / d); pinch = d; }
+    else if (grip) pinchTo(twoFingers());
   });
   const up = e => {
     if (!ptrs.has(e.pointerId)) return;
-    ptrs.delete(e.pointerId); if (!ptrs.size) canvas.classList.remove('dragging');
+    ptrs.delete(e.pointerId); grip = twoFingers(); if (!ptrs.size) canvas.classList.remove('dragging');
     if (e.type === 'pointerup' && moved <= 6 && performance.now() - downAt < 500 && !state.tour) {
       const r = canvas.getBoundingClientRect(), ro = state.compass ? state.cam.roll : 0, ux = e.clientX - r.left - cx, uy = e.clientY - r.top - cy;
       const x = cx + ux * Math.cos(ro) + uy * Math.sin(ro), y = cy - ux * Math.sin(ro) + uy * Math.cos(ro);   // undo the turn of the picture
@@ -739,7 +751,7 @@
       request();
     }
   };
-  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture', up);
   canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
   document.addEventListener('keydown', e => {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !$('locModal').hidden || !$('layersModal').hidden || !$('helpModal').hidden) { if (e.key === 'Escape') closeModals(); return; }

@@ -222,7 +222,7 @@
         ` This tour visits ${all.length} sights in the order you can see them` + (acts.length > 1 ? ', from early evening to just before dawn.' : '.') + ' A fist held at arm\'s length covers about 10° of sky.' };
     const outro = { id: 'outro', kind: 'outro', title: 'The sky is yours', t: all.length ? all[all.length - 1].t : acts[0].t, label: all.length ? all[all.length - 1].label : acts[0].label,
       view: { az: facing, alt: 38, fov: 120 }, cons: [], labels: [], noRing: true, where: '',
-      text: 'That is tonight\'s sky. Drag to look around, pinch to zoom in, and tap any star or planet to find out what it is. The slider at the bottom moves through the night, or night by night through the year. Tap the date at the top to choose any night.' };
+      text: 'That is tonight\'s sky. Drag with one finger to turn the sky, pinch to zoom in, and tap any star or planet to find out what it is. The slider at the bottom moves through the night, or night by night through the year. Tap the date at the top to choose any night.' };
     return { stops: [intro, ...all, outro], acts: acts.map(a => ({ t: a.t, label: a.label })), start: acts[0].t };
   }
 
