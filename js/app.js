@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('b1649814db');
+})('d3a5633677');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
@@ -1419,6 +1419,7 @@
 
       section('candles', 'Shabbat, chag and fasts');
       body.appendChild(numberField('Candle lighting: minutes before sunset', 'set-candles', s.candles, 60, setting('candles')));
+      body.appendChild(switchField('I wear tefillin on Chol HaMoed', 'set-tefillin', s.tefillin_chol_hamoed, setting('tefillin_chol_hamoed')));
       body.appendChild(h('ul', { class: 'set-facts' },
         h('li', { text: 'Shabbat, chag and Yom Kippur end at nightfall.' }),
         h('li', { text: 'Chanukah candles are lit at nightfall: on Friday before the Shabbat candles, after Shabbat once it ends.' }),
