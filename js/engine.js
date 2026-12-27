@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('3d6cbad9ec');
+})('d3a5633677');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
