@@ -342,6 +342,24 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
 .dp-day.dp-picked{background:var(--accent);color:var(--on-accent)}
 .dp-day:active{transform:scale(.96)}
 .molad-head{grid-template-columns:auto 1fr auto}
+@media (max-width:340px){.molad-head{gap:4px}.molad-head select{padding:9px 2px 9px 4px}}
+.sheet-body .print-open{display:block;width:100%}
+.print-panel{margin-top:10px;padding:12px;border-radius:18px;background:var(--surface);box-shadow:var(--shadow)}
+.print-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.print-choice{display:flex;flex-direction:column;align-items:center;gap:1px;padding:11px 6px;border:1.5px solid var(--accent);border-radius:14px;background:var(--accent-soft);font-size:14px}
+.print-choice b{font-size:16px;color:var(--accent)}
+.print-choice span{color:var(--ink-2)}
+.print-choice:active{transform:scale(.97)}
+.print-paper{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;font-size:15px}
+.print-paper select{font-size:16px;padding:7px 10px;border:1px solid var(--rule);border-radius:12px;background:var(--surface-2)}
+.print-panel p{text-align:center}
+.print-panel .print-said{color:var(--accent);font-weight:600}
+.print-said:empty{display:none}
+.mevarchim{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;margin-top:12px;padding:12px 16px;border:1px solid var(--rule);border-radius:18px;background:var(--holy-fill);text-align:left;font-size:14px}
+.mevarchim>span:first-child{color:var(--holy);font-weight:700}
+.mevarchim>b{font-size:18px}
+.mevarchim .mevarchim-time{font-size:16px}
+.mevarchim small{margin-left:3px;font-size:.78em}
 .moladot li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;align-items:baseline;padding:10px 14px}
 .moladot li+li{border-top:1px solid var(--rule)}
 .moladot li.is-here{background:var(--accent-soft)}
@@ -581,12 +599,14 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
   </div>
 </div>
 
-<script>window.ZL_BUILD = "f6fce5276c";</script>
+<script>window.ZL_BUILD = "7a6b06b983";</script>
 <script src="vendor/kosher-zmanim.min.js"></script>
-<script src="js/opinions.js?v=f6fce5276c"></script>
-<script src="js/engine.js?v=f6fce5276c"></script>
-<script src="js/defaults.js?v=f6fce5276c"></script>
-<script src="js/app.js?v=f6fce5276c"></script>
+<script src="js/opinions.js?v=7a6b06b983"></script>
+<script src="js/engine.js?v=7a6b06b983"></script>
+<script src="js/defaults.js?v=7a6b06b983"></script>
+<script src="js/pdf-fonts.js?v=7a6b06b983"></script>
+<script src="js/molad-pdf.js?v=7a6b06b983"></script>
+<script src="js/app.js?v=7a6b06b983"></script>
 <script>
 // Everything loaded as one version: forget any retries, and drop the retry mark from the address.
 try {

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STAMPED = ['index.html', 'js/opinions.js', 'js/engine.js', 'js/defaults.js', 'js/app.js', 'sky/index.html', 'sw.js']
+STAMPED = ['index.html', 'js/opinions.js', 'js/engine.js', 'js/defaults.js', 'js/pdf-fonts.js', 'js/molad-pdf.js', 'js/app.js', 'sky/index.html', 'sw.js']
 DATA = ['data/places-1.csv', 'data/places-2.csv', 'data/places-meta.json']
 SKY_SCRIPTS = ['sky-data.js', 'astro.js', 'catalog.js', 'tour.js', 'guide.js', 'app.js']
 KOSHER_CDN = 'https://cdn.jsdelivr.net/npm/kosher-zmanim@0.9.0/dist/kosher-zmanim.min.js'
@@ -115,7 +115,7 @@ def claude_copy(out):
         fail('the closing script of index.html has changed')
     write(out / 'index.html', page)
 
-    for name in ['opinions.js', 'engine.js', 'defaults.js', 'app.js']:
+    for name in ['opinions.js', 'engine.js', 'defaults.js', 'pdf-fonts.js', 'molad-pdf.js', 'app.js']:
         text, removed = re.subn(r"\A/\* This file and the page that loaded it.*?\n\}\)\('" + build + r"'\);\n", '', read(ROOT / 'js' / name), flags=re.S)
         if removed != 1:
             fail(f'js/{name} does not start with the version check')

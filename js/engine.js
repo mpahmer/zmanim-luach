@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('f6fce5276c');
+})('7a6b06b983');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
@@ -509,7 +509,7 @@
 
   // The molad and Rosh Chodesh of each month of a Hebrew year, Tishrei to Elul. The molad is on Jerusalem's own solar
   // time, with the civil date and weekday. Rosh Chodesh is two days when the month before it has 30; Tishrei has
-  // Rosh Hashana instead.
+  // Rosh Hashana instead. The molad is announced on the Shabbat before Rosh Chodesh, but not for Tishrei.
   function moladot(year) {
     var JD = KZ.JewishDate, months = [], list = [];
     for (var m = JD.TISHREI; m <= (JD.isJewishLeapYear(year) ? JD.ADAR_II : JD.ADAR); m++) months.push(m);
@@ -520,9 +520,15 @@
       if (month === JD.TISHREI) rosh.push(addDays(start, 1));
       else if (makeJewish(dayBefore, false).getJewishDayOfMonth() === 30) rosh.unshift(dayBefore);
       list.push({ year: year, month: month, monthName: monthName(first), monthHebrew: hebrewFormatter.formatMonth(first), date: date, dayOfWeek: weekdayOf(date),
-        hours: molad.getMoladHours(), minutes: molad.getMoladMinutes(), chalakim: molad.getMoladChalakim(), roshChodesh: rosh });
+        hours: molad.getMoladHours(), minutes: molad.getMoladMinutes(), chalakim: molad.getMoladChalakim(), roshChodesh: rosh,
+        announced: month === JD.TISHREI ? null : addDays(rosh[0], -(weekdayOf(rosh[0]) + 1)) });
     });
     return list;
+  }
+  // The molad announced on this day, if it is Shabbat Mevarchim.
+  function moladAnnounced(ymd) {
+    if (weekdayOf(ymd) !== 6) return null;
+    return moladot(makeJewish(ymd, false).getJewishYear()).filter(function (m) { return m.announced && sameYMD(m.announced, ymd); })[0] || null;
   }
 
   // ---------- bar mitzvah ----------
@@ -698,7 +704,7 @@
     isInIsrael: isInIsrael, scheduleFor: scheduleFor, addDays: addDays, sameYMD: sameYMD, todayAt: todayAt, toDT: toDT,
     solarAltitude: solarAltitude, trendDays: trendDays, TREND_KEYS: TREND_KEYS, dayBounds: dayBounds, weekdayOf: weekdayOf,
     daysInMonth: daysInMonth, isTime: isTime, formatTime: formatTime, formatLength: formatLength, uses12Hours: uses12Hours,
-    omerText: omerText, barMitzvah: barMitzvah, moladot: moladot, chalakimText: chalakimText, hebrewNumber: hebrewNumber, HOUR: HOUR
+    omerText: omerText, barMitzvah: barMitzvah, moladot: moladot, moladAnnounced: moladAnnounced, chalakimText: chalakimText, hebrewNumber: hebrewNumber, HOUR: HOUR
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.ZEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
