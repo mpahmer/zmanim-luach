@@ -9,9 +9,9 @@
   const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   const Q = new URLSearchParams(location.search);            // ?at=2026-12-27T20:00:00Z pins "now" (for testing)
   const nowMs = () => Q.get('at') ? Date.parse(Q.get('at')) : Date.now();
-  /* ?embed=1: shown inside another app (the Zmanim luach), which supplies the place: first in the address
+  /* #embed (or ?embed=1): shown inside another app (the Zmanim luach), which supplies the place: first in the address
      after #place=, then by message whenever its own place changes. The place button is hidden. */
-  const EMBED = Q.get('embed') === '1';
+  const EMBED = Q.get('embed') === '1' || /(^#|&)embed(&|$)/.test(location.hash);
   function cleanPlace(p) { return p && isFinite(p.lat) && isFinite(p.lon) && Math.abs(p.lat) <= 90 ? { name: String(p.name || 'My place').slice(0, 80), lat: +p.lat, lon: +p.lon, tz: typeof p.tz === 'string' ? p.tz : null, h12: typeof p.h12 === 'boolean' ? p.h12 : undefined } : null; }
   function placeFromHash() { try { const m = /[#&]place=([^&]+)/.exec(location.hash); return m ? cleanPlace(JSON.parse(decodeURIComponent(m[1]))) : null; } catch (e) { return null; } }
   const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;

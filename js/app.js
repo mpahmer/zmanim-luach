@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('4f3b92baed');
+})('c12f957ecb');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
@@ -2417,7 +2417,7 @@
     if (skyFrame) { tellSky(false); return; }
     skySent = JSON.stringify(skyPlace());
     skyFrame = h('iframe', { title: 'Tonight’s sky', allow: 'accelerometer; gyroscope; magnetometer; screen-wake-lock',
-      src: 'sky/index.html?embed=1&v=' + (window.ZL_BUILD || '') + '#place=' + encodeURIComponent(skySent) });
+      src: 'sky/index.html' + (window.ZL_BUILD ? '?v=' + window.ZL_BUILD : '') + '#embed&place=' + encodeURIComponent(skySent) });
     $('view-sky').appendChild(skyFrame);
   }
   window.addEventListener('message', function (ev) {
