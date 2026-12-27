@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('7a6b06b983');
+})('b1649814db');
 /*
  * The choices offered for every zman, and the settings the app starts with.
  *
@@ -30,7 +30,6 @@
     d16: 'Day is 16.1° below sunrise / sunset',
     d18: 'Day is 18° below sunrise / sunset',
     d72: 'Day is 72 minutes before sunrise / after sunset',
-    ateret: 'According to Yeshivat Ateret Torah',
     tanya: 'According to Baal haTanya',
     gra: 'According to GRA',
     mga: 'According to Magen Avraham'
@@ -100,15 +99,9 @@
       ]
     },
     mincha: {
-      title: 'Afternoon prayers (מנחה קטנה)', fallback: '',
+      title: 'Afternoon prayers (מנחה קטנה)', fallback: 'GRA',
       choices: [
-        ['AT', W.ateret, 'getMinchaKetanaAteretTorah'],
-        ['baal_hatanya', W.tanya, 'getMinchaKetanaBaalHatanya'],
-        ['', 'Lesser mincha', 'getMinchaKetana'],
-        ['16.1', W.d16, 'getMinchaKetana16Point1Degrees'],
-        ['72', W.d72, 'getMinchaKetana72Minutes'],
-        ['GRA', W.gra, 'getMinchaKetana', 'hidden'],
-        ['MGA', W.mga, 'getMinchaKetana72Minutes', 'hidden']
+        ['GRA', W.gra, 'getMinchaKetana']
       ]
     },
     plug_hamincha: {
@@ -205,7 +198,7 @@
     prayers: 'GRA',
     midday: '',
     earliest_mincha: 'later',
-    mincha: '',
+    mincha: 'GRA',
     plug_hamincha: 'GRA',
     candles: 18,                    // minutes before sunset
     sunset: 'sea',

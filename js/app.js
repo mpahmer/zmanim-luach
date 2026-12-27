@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('7a6b06b983');
+})('b1649814db');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
@@ -1191,16 +1191,17 @@
   var EXPLAIN = {
     shema: ['3 seasonal hours after sunrise.', DAY_GRA],
     prayers: ['4 seasonal hours after sunrise.', DAY_GRA],
+    mincha: ['9½ seasonal hours after sunrise, which is 2½ seasonal hours before sunset.', DAY_GRA],
     plug_hamincha: ['10¾ seasonal hours after sunrise, which is 1¼ seasonal hours before sunset.', DAY_GRA],
     midday: ['The moment the sun is highest in the sky over this place, halfway along its path from east to west.'],
     midnight: ['The moment the sun is lowest below the horizon, halfway through the night: about 12 hours after midday.'],
-    hour: ['One twelfth of the day, counted from sunrise to sunset (GRA). Shema, the morning prayers, plag haMincha and earliest mincha are counted in these hours.']
+    hour: ['One twelfth of the day, counted from sunrise to sunset (GRA). Shema, the morning prayers, mincha ketana, plag haMincha and earliest mincha are counted in these hours.']
   };
   function basisOf(item) {
     var s = state.settings;
     if (item.opinion) {
       var lines = (EXPLAIN[item.opinion] || [labelOf(item.opinion)]).slice();
-      if (item.opinion === 'shema' || item.opinion === 'prayers' || item.opinion === 'plug_hamincha' || item.opinion === 'hour') {
+      if (item.opinion === 'shema' || item.opinion === 'prayers' || item.opinion === 'mincha' || item.opinion === 'plug_hamincha' || item.opinion === 'hour') {
         lines.push('Sunrise and sunset follow the Sunrise setting: ' + labelOf('sunrise').toLowerCase() + '.');
       }
       return { based: labelOf(item.opinion), lines: lines };
