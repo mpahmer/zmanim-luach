@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('14c6c16f0b');
+})('7a6b06b983');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
@@ -368,6 +368,8 @@
       card.appendChild(nextBox);
     }
     host.appendChild(card);
+    var mevarchim = mevarchimCard(ymd);
+    if (mevarchim) host.appendChild(mevarchim);
 
     var upcoming = isToday ? findNext(items, now) : null;
     var list = h('ul', { class: 'rows' });
@@ -561,10 +563,10 @@
       h('button', { class: 'nav-btn', type: 'button', 'aria-label': 'Previous month', onclick: function () { shift(-1); } }, chevron(-1)),
       h('h1', { class: 'month-title' }, MONTHS[m - 1] + ' ' + y, h('small', { text: hebrewSpan })),
       h('button', { class: 'nav-btn', type: 'button', 'aria-label': 'Next month', onclick: function () { shift(1); } }, chevron(1))));
-    if (y !== today.y || m !== today.m) {
-      host.appendChild(h('div', { class: 'day-tools' }, h('button', { class: 'chip-btn primary', type: 'button', text: 'This month',
-        onclick: function () { view.month = { y: today.y, m: today.m }; view.picked = today; render(); } })));
-    }
+    host.appendChild(h('div', { class: 'day-tools' },
+      y === today.y && m === today.m ? null : h('button', { class: 'chip-btn primary', type: 'button', text: 'This month',
+        onclick: function () { view.month = { y: today.y, m: today.m }; view.picked = today; render(); } }),
+      h('button', { class: 'chip-btn', type: 'button', text: 'Molad times', onclick: function () { openMoladot(null); } })));
 
     var grid = h('div', { class: 'cal-grid' });
     GRID_DAYS.forEach(function (name) { grid.appendChild(h('div', { class: 'cal-dow', text: name })); });
@@ -603,6 +605,8 @@
       rows.forEach(function (item) { list.appendChild(rowFor(item, loc, picked, '', pickedDay.sun)); });
       card.appendChild(list);
     }
+    var mevarchim = mevarchimCard(picked);
+    if (mevarchim) card.appendChild(mevarchim);
     card.appendChild(h('p', { text: 'Sunrise ' + timeText(pickedDay.sun.sunrise, loc.tz) + ' · Sunset ' + timeText(pickedDay.sun.sunset, loc.tz) +
       ' · Nightfall ' + timeText(pickedDay.sun.nightfall, loc.tz) }));
     card.appendChild(h('button', { class: 'chip-btn primary', type: 'button', text: 'All zmanim for this day',
@@ -995,6 +999,128 @@
         h('button', { class: 'chip-btn primary', type: 'button', text: 'Today', onclick: function () { closeSheet(); onPick(today); } })));
     });
   }
+
+  // ---------- the molad of every month ----------
+
+  // The molad is on Jerusalem's own solar time, 2 hours 20 minutes 56 seconds ahead of UTC, on no phone's clock.
+  var JERUSALEM_AHEAD = (2 * 3600 + 20 * 60 + 56) * 1000;
+  function moladInstant(m) { return Date.UTC(m.date.y, m.date.m - 1, m.date.d, m.hours, m.minutes) + m.chalakim * 10000 / 3 - JERUSALEM_AHEAD; }
+  function moladClock(m) {
+    var h12 = E.uses12Hours(state.settings), hour = h12 ? m.hours % 12 || 12 : two(m.hours);
+    return [document.createTextNode(hour + ':' + two(m.minutes)), h12 ? h('small', { text: m.hours < 12 ? 'AM' : 'PM' }) : null];
+  }
+  function moladChalakim(m) { return m.chalakim ? 'and ' + E.chalakimText(m.chalakim) : 'exactly'; }
+  function roshChodeshText(m) {
+    var days = m.roshChodesh, a = days[0], b = days[1];
+    return (m.monthName === 'Tishrei' ? 'Rosh Hashana ' : 'Rosh Chodesh ') + SHORT_DAYS[E.weekdayOf(a)] + (b ? ' and ' + SHORT_DAYS[E.weekdayOf(b)] : '') +
+      ', ' + MONTHS[a.m - 1].slice(0, 3) + ' ' + a.d + (b ? '–' + (b.m === a.m ? '' : MONTHS[b.m - 1].slice(0, 3) + ' ') + b.d : '');
+  }
+
+  function civilYears(year) { return (year - 3761) + '–' + (year - 3760); }
+
+  // On Shabbat Mevarchim, and on the Friday before it for whoever looks things up ahead of Shabbat: the molad to announce.
+  function mevarchimCard(ymd) {
+    var m = state.settings.shown.moon ? E.moladAnnounced(ymd) || E.moladAnnounced(E.addDays(ymd, 1)) : null;
+    if (!m) return null;
+    return h('button', { class: 'mevarchim', type: 'button', onclick: function () { openMoladot(m.date); } },
+      h('span', { text: E.sameYMD(m.announced, ymd) ? 'Shabbat Mevarchim' : 'Tomorrow is Shabbat Mevarchim' }),
+      h('b', null, titleNodes('Molad of ' + m.monthName + ' (' + m.monthHebrew + ')')),
+      h('span', { class: 'mevarchim-time' }, h('b', null, WEEKDAYS[m.dayOfWeek] + ', ', moladClock(m)), ' ' + moladChalakim(m)),
+      h('span', { text: roshChodeshText(m) }));
+  }
+
+  // The printable calendar: one page for the year on show, or for five years from it.
+  var paper = null, claudeSaves = null;
+  function printPanel(year) {
+    if (!paper) paper = /^(US|CA|MX|PH|CO|CL|VE|PR)$/.test(state.home.cc || '') ? 'letter' : 'a4';
+    // A page inside Claude cannot save a file by itself; Claude offers it to the reader instead.
+    if (!claudeSaves && window.claude && window.claude.use) claudeSaves = window.claude.use('downloads').catch(function () { return null; });
+    var said = h('p', { class: 'print-said', role: 'status' });
+    function make(five) {
+      var file;
+      said.textContent = '';
+      try { file = window.ZMoladPdf({ year: year, five: five, paper: paper, h12: E.uses12Hours(state.settings) }); }
+      catch (e) { said.textContent = 'The PDF could not be made.'; return; }
+      savePdf(file, function (text) { said.textContent = text; });
+    }
+    function choice(five) {
+      return h('button', { class: 'print-choice', type: 'button', onclick: function () { make(five); } },
+        h('b', { text: five ? '5 year calendar' : 'This year only' }),
+        h('span', { text: five ? year + '–' + (year + 4) : String(year) }),
+        h('span', { text: five ? (year - 3761) + '–' + (year - 3756) : civilYears(year) }));
+    }
+    var size = h('select', { id: 'print-paper', onchange: function () { paper = size.value; } },
+      h('option', { value: 'letter', text: 'US Letter' }), h('option', { value: 'a4', text: 'A4' }));
+    size.value = paper;
+    return h('div', { class: 'print-panel' }, h('div', { class: 'print-choices' }, choice(false), choice(true)),
+      h('label', { class: 'print-paper' }, 'Paper', size),
+      h('p', { text: 'Makes a PDF that fits on one side of one page.' }), said);
+  }
+  function savePdf(file, say) {
+    var blob = new Blob([file.bytes], { type: 'application/pdf' });
+    function download() {
+      var link = h('a', { href: URL.createObjectURL(blob), download: file.name });
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
+      say('Downloading ' + file.name);
+    }
+    if (claudeSaves) {
+      claudeSaves.then(function (saves) {
+        if (!saves) { say('Files can’t be saved from this view.'); return; }
+        return saves.save({ filename: file.name, data: blob }).then(function () { say('Saved ' + file.name); });
+      }).catch(function (e) { say(e && e.code === 'declined' ? '' : 'The PDF could not be saved. Please try again.'); });
+      return;
+    }
+    // The installed app on an iPhone or iPad has no downloads; its share sheet prints, saves to Files and sends.
+    var apple = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
+    var shared = apple && window.File ? { files: [new File([blob], file.name, { type: 'application/pdf' })] } : null;
+    if (!shared || !navigator.canShare || !navigator.canShare(shared)) { download(); return; }
+    navigator.share(shared).catch(function (e) { if (!e || e.name !== 'AbortError') download(); });
+  }
+
+  // A Hebrew year of them, opened at the molad on `ymd`, or at the next one to come.
+  function openMoladot(ymd) {
+    var today = E.todayAt(state.home.tz), thisYear = E.dayInfo(ymd || today, false).year;
+    var marked = E.moladot(thisYear).concat(E.moladot(thisYear + 1)).filter(function (m) {
+      return ymd ? E.sameYMD(m.date, ymd) : moladInstant(m) > Date.now();
+    })[0];
+    var year = marked.year, printing = false;
+    openSheet('Molad times (מולד)', function (body) {
+      function show(y) { year = y; if (sheetRefresh) sheetRefresh(); }
+      body.appendChild(h('div', { class: 'sheet-now' },
+        h('span', { text: (ymd ? 'Molad of ' : 'Next molad: ') + marked.monthName + ' ' + marked.year }),
+        h('b', null, h('span', { text: fullDate(marked.date) }), h('span', { class: 'pick-time' }, moladClock(marked))),
+        h('span', { text: moladChalakim(marked) + ' · ' + roshChodeshText(marked) })));
+      var yearList = h('select', { 'aria-label': 'Hebrew year', onchange: function () { show(Number(yearList.value)); } });
+      for (var y = Math.min(thisYear - 10, year); y <= Math.max(thisYear + 100, year); y++) {
+        yearList.appendChild(h('option', { value: String(y), text: y + ' · ' + civilYears(y) + ' · ' + E.hebrewNumber(y) }));
+      }
+      yearList.value = String(year);
+      body.appendChild(h('div', { class: 'dp-head molad-head' },
+        h('button', { class: 'nav-btn dp-arrow', type: 'button', 'aria-label': 'Previous year', onclick: function () { show(year - 1); } }, chevron(-1)),
+        yearList,
+        h('button', { class: 'nav-btn dp-arrow', type: 'button', 'aria-label': 'Next year', onclick: function () { show(year + 1); } }, chevron(1))));
+      if (window.ZMoladPdf) {
+        body.appendChild(h('button', { class: 'chip-btn print-open', type: 'button', 'aria-expanded': printing ? 'true' : 'false', text: 'Printable calendar of molad times',
+          onclick: function () { printing = !printing; sheetRefresh(); } }));
+        if (printing) body.appendChild(printPanel(year));
+      }
+      var list = h('ul', { class: 'rows moladot' });
+      E.moladot(year).forEach(function (m) {
+        var here = m.year === marked.year && m.month === marked.month;
+        list.appendChild(h('li', { class: here ? 'is-here' : null, 'aria-current': here ? 'true' : null },
+          h('b', null, titleNodes(m.monthName + ' (' + m.monthHebrew + ')')),
+          h('span', { class: 'pick-time' }, moladClock(m)),
+          h('span', { text: WEEKDAYS[m.dayOfWeek] + ', ' + monthDay(m.date) }),
+          h('span', { class: 'molad-parts', text: moladChalakim(m) }),
+          h('span', { class: 'molad-rosh', text: roshChodeshText(m) })));
+      });
+      body.appendChild(list);
+      body.appendChild(h('p', { text: 'The molad is the average new moon as the Hebrew calendar counts it. This is the time announced in shul: Jerusalem’s own solar time, not changed to the local clock or to summer time. AM and PM go by the civil day, which starts at midnight. A chelek is 3⅓ seconds, and 18 chalakim make a minute.' }));
+    });
+  }
   function changed() { saveStore(); render(); }
 
   // Every opinion for one zman, with its time on that day; tapping one makes it the setting.
@@ -1045,9 +1171,10 @@
   }
 
   // A line that has no opinion list of its own: fast and Shabbat ends and candle lighting have their own settings,
-  // everything else (a fast's start, the molad, a zman with one calculation) shows a short note on what it is based on.
+  // the molad opens the list of them all, and everything else (a fast's start, a zman with one calculation) shows a short note on what it is based on.
   function openLine(item, loc, ymd) {
     if (item.id !== 'fast_begins' && item.setting === 'candles') return openCandles(item, loc, ymd);
+    if (item.id === 'molad') return openMoladot(ymd);
     openInfo(item, loc, basisOf(item));
   }
   function hasChoice(item) {
@@ -1100,10 +1227,6 @@
       if (item.id === 'candles' && /after Shabbat/.test(item.summary || '')) why = 'Chanukah candles are lit once Shabbat ends at nightfall';
       return { based: 'Nightfall: ' + labelOf('nightfall'),
         lines: [why + ', so this is the same time as the Nightfall line. Changing Nightfall changes it too.'] };
-    }
-    if (item.id === 'molad') {
-      return { based: 'The fixed Hebrew calendar',
-        lines: ['The molad is the average new moon as the Hebrew calendar counts it. This is the hour announced in shul, which is Jerusalem’s own solar time and is not changed to the local clock. There is nothing to choose.'] };
     }
     return { based: item.summary || '', lines: [] };
   }

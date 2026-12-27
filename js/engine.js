@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('14c6c16f0b');
+})('7a6b06b983');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
@@ -366,10 +366,11 @@
       var molad = jm.getMolad();
       if (!sameYMD(gregorianOf(molad), ymd)) { jm.forward(KZ.Calendar.DATE, 1); molad = jm.getMolad(); }
       if (sameYMD(gregorianOf(molad), ymd)) {
-        var seconds = (molad.getMoladChalakim() * 10) / 3, whole = Math.floor(seconds);
+        // The chalakim are given beside the time, as they are announced, so the minutes are not rounded up for them.
+        var chalakim = molad.getMoladChalakim(), seconds = settings.seconds ? Math.floor(chalakim * 10 / 3) : 0;
         var moladTime = zoned({ year: ymd.y, month: ymd.m, day: ymd.d, hour: molad.getMoladHours(),
-          minute: molad.getMoladMinutes(), second: whole, millisecond: Math.floor(1000 * (seconds - whole)) }, loc.tz).toMillis();
-        add('molad', TITLES.molad, 'Average new moon', moladTime, isTime(sunset.time) && sunset.time < moladTime, { kind: 'moon' });
+          minute: molad.getMoladMinutes(), second: seconds }, loc.tz).toMillis();
+        add('molad', TITLES.molad, (chalakim ? 'and ' + chalakimText(chalakim) + ' · ' : '') + 'Jerusalem time', moladTime, isTime(sunset.time) && sunset.time < moladTime, { kind: 'moon' });
       }
     }
     // Three days after the molad usually falls on the 2nd to the 5th, but west of Jerusalem it can come during the 1st
@@ -500,6 +501,34 @@
     var next = j.clone();
     next.forward(KZ.Calendar.DATE, 1);
     return monthName(next);
+  }
+
+  // ---------- the molad of every month ----------
+
+  function chalakimText(n) { return n === 1 ? '1 chelek' : n + ' chalakim'; }
+
+  // The molad and Rosh Chodesh of each month of a Hebrew year, Tishrei to Elul. The molad is on Jerusalem's own solar
+  // time, with the civil date and weekday. Rosh Chodesh is two days when the month before it has 30; Tishrei has
+  // Rosh Hashana instead. The molad is announced on the Shabbat before Rosh Chodesh, but not for Tishrei.
+  function moladot(year) {
+    var JD = KZ.JewishDate, months = [], list = [];
+    for (var m = JD.TISHREI; m <= (JD.isJewishLeapYear(year) ? JD.ADAR_II : JD.ADAR); m++) months.push(m);
+    for (m = JD.NISSAN; m <= JD.ELUL; m++) months.push(m);
+    months.forEach(function (month) {
+      var first = new JC(year, month, 1), molad = first.getMolad(), date = gregorianOf(molad), start = gregorianOf(first);
+      var dayBefore = addDays(start, -1), rosh = [start];
+      if (month === JD.TISHREI) rosh.push(addDays(start, 1));
+      else if (makeJewish(dayBefore, false).getJewishDayOfMonth() === 30) rosh.unshift(dayBefore);
+      list.push({ year: year, month: month, monthName: monthName(first), monthHebrew: hebrewFormatter.formatMonth(first), date: date, dayOfWeek: weekdayOf(date),
+        hours: molad.getMoladHours(), minutes: molad.getMoladMinutes(), chalakim: molad.getMoladChalakim(), roshChodesh: rosh,
+        announced: month === JD.TISHREI ? null : addDays(rosh[0], -(weekdayOf(rosh[0]) + 1)) });
+    });
+    return list;
+  }
+  // The molad announced on this day, if it is Shabbat Mevarchim.
+  function moladAnnounced(ymd) {
+    if (weekdayOf(ymd) !== 6) return null;
+    return moladot(makeJewish(ymd, false).getJewishYear()).filter(function (m) { return m.announced && sameYMD(m.announced, ymd); })[0] || null;
   }
 
   // ---------- bar mitzvah ----------
@@ -675,7 +704,7 @@
     isInIsrael: isInIsrael, scheduleFor: scheduleFor, addDays: addDays, sameYMD: sameYMD, todayAt: todayAt, toDT: toDT,
     solarAltitude: solarAltitude, trendDays: trendDays, TREND_KEYS: TREND_KEYS, dayBounds: dayBounds, weekdayOf: weekdayOf,
     daysInMonth: daysInMonth, isTime: isTime, formatTime: formatTime, formatLength: formatLength, uses12Hours: uses12Hours,
-    omerText: omerText, barMitzvah: barMitzvah, HOUR: HOUR
+    omerText: omerText, barMitzvah: barMitzvah, moladot: moladot, moladAnnounced: moladAnnounced, chalakimText: chalakimText, hebrewNumber: hebrewNumber, HOUR: HOUR
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.ZEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

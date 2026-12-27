@@ -1,8 +1,8 @@
 /* Keeps the app usable offline, and quick on a weak connection. Each version of the app has its own saved copy, fetched
    whole when the version arrives. The page itself is always asked for from the server first, so an update shows at the
    next opening; everything it loads carries the version in its name, so the saved copy of that version is as good. */
-var BUILD = '14c6c16f0b', CACHE = 'zmanim-luach-' + BUILD, FONTS = 'zmanim-fonts', PATIENCE = 3000;
-var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv",
+var BUILD = '7a6b06b983', CACHE = 'zmanim-luach-' + BUILD, FONTS = 'zmanim-fonts', PATIENCE = 3000;
+var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/pdf-fonts.js", "js/molad-pdf.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv",
   "sky/index.html", "sky/sky-data.js", "sky/astro.js", "sky/catalog.js", "sky/tour.js", "sky/guide.js", "sky/app.js"];
 self.addEventListener('install', function (event) {
   // Each file is asked for by a name that carries the version, so no server along the way can hand back an older one.
