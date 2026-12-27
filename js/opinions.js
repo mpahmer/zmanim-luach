@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('2ef4301e74');
+})('14c6c16f0b');
 /*
  * The choices offered for every zman, and the settings the app starts with.
  *
@@ -26,27 +26,14 @@
 
   // Wording shared by many choices.
   var W = {
-    d120: 'Day is 120 minutes before sunrise / after sunset',
     d120z: 'Day is 120 זמניות minutes before sunrise / after sunset',
     d16: 'Day is 16.1° below sunrise / sunset',
-    d16sunset: 'Day is from dawn 16.1° to sea level sunset',
-    d16night: 'Day is from dawn 16.1° to nightfall',
-    d26: 'Day is 26° below sunrise / sunset',
-    d19: 'Day is 19° below sunrise / sunset',
-    d19_8: 'Day is 19.8° below sunrise / sunset',
     d18: 'Day is 18° below sunrise / sunset',
-    d60: 'Day is 60 minutes before sunrise / after sunset',
     d72: 'Day is 72 minutes before sunrise / after sunset',
-    d72z: 'Day is 72 זמניות minutes before sunrise / after sunset',
-    d90: 'Day is 90 minutes before sunrise / after sunset',
-    d90z: 'Day is 90 זמניות minutes before sunrise / after sunset',
-    d96: 'Day is 96 minutes before sunrise / after sunset',
-    d96z: 'Day is 96 זמניות minutes before sunrise / after sunset',
     ateret: 'According to Yeshivat Ateret Torah',
     tanya: 'According to Baal haTanya',
     gra: 'According to GRA',
-    mga: 'According to Magen Avraham',
-    tam: 'According to Rabbeinu Tam'
+    mga: 'According to Magen Avraham'
   };
 
   function below(deg) { return 'Sun is ' + deg + '° below horizon'; }
@@ -64,7 +51,8 @@
       title: 'Dawn (עלות השחר)', fallback: '16.1',
       choices: [
         ['16.1', W.d16, 'getAlos16Point1Degrees'],
-        ['18', W.d18, 'getAlos18Degrees']
+        ['18', W.d18, 'getAlos18Degrees'],
+        ['120_zmanis', W.d120z, 'getAlos120Zmanis', 'hidden']   // where the sun never gets that low: see computeDawn in engine.js
       ]
     },
     tallis: {
@@ -146,7 +134,7 @@
     midnight: {
       title: 'Midnight (חצות הלילה)', fallback: '',
       choices: [
-        ['', 'Solar midnight', '@midnight']
+        ['', 'Solar midnight', 'getSolarMidnight']
       ]
     },
     eat_chametz: {

@@ -1,0 +1,33 @@
+Zmanim luach
+
+This app is built from:
+
+- KosherZmanim 0.9.0 (vendor/kosher-zmanim.min.js), the TypeScript/JavaScript edition of the KosherJava
+  Zmanim library by Eliyahu Hershfeld. Used unmodified, under the GNU Lesser General Public License 3.0
+  (https://www.gnu.org/licenses/lgpl-3.0.html).
+  https://www.npmjs.com/package/kosher-zmanim   https://kosherjava.com
+
+- Halachic Times for Android by Moshe Waisberg, Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0). The list of zmanim, the choices offered for each, the
+  rounding of displayed times and the rules for candle lighting, Shabbat, fasts, chametz and the moon in
+  js/opinions.js and js/engine.js were rewritten in JavaScript from that app's source, with fewer choices
+  and different defaults. https://github.com/pnemonic78/HalachicTimes
+
+- Place names, coordinates, time zones and elevations from GeoNames (https://www.geonames.org),
+  Creative Commons Attribution 4.0, by way of the geonamescache package and the Halachic Times city list.
+
+- Star, constellation and Milky Way data (sky/sky-data.js) from d3-celestial by Olaf Frohn, built on the Hipparcos
+  catalogue. https://github.com/ofrohn/d3-celestial
+
+  Copyright (c) 2015, Olaf Frohn
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+  1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+  2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+  3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

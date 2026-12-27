@@ -99,7 +99,7 @@
 
   const km = au => au * 149.5979;            // million km
   const lightMin = au => au * 8.3167;
-  function nearLine(v, self) {
+  function nearLine(v) {
     const s = C.nearestBright(v, 1.7, 14), con = C.nearestCon(v);
     let out = con ? ` At the moment it is near the stars of ${con}.` : '';
     if (s && s.sep > 0.8) out += ` The bright star about ${Math.round(s.sep)}° away is ${s.name}.`;
@@ -136,12 +136,12 @@
 
     // --- Moon and planets
     const seen = {};
-    const bodyStop = (key, a, body, extra) => {
+    const bodyStop = (key, a, body) => {
       const h = body.h, base = stopBase(a, h);
       const rise = A.crossing(key, lat, lon, night.sunset - 30 * MIN, a.t, -0.57, 1);
       const set = A.crossing(key, lat, lon, a.t, night.sunrise, -0.57, -1);
       const nl = key === 'moon' ? { text: '', star: null } : nearLine(body.j2000);
-      const ctx = Object.assign({ body, fmt, rise, set, near: nl.text, phase: key === 'moon' ? moonPhase(body) : '' }, base, extra);
+      const ctx = Object.assign({ body, fmt, rise, set, near: nl.text, dawn: a.t > night.mid, phase: key === 'moon' ? moonPhase(body) : '' }, base);
       return Object.assign(base, { id: key, kind: 'body', title: key === 'moon' ? 'The Moon' : body.name, ref: { body: key }, fov: key === 'moon' ? 7 : 50,
         ring: key === 'moon' ? 0 : 1.2, noRing: key === 'moon', labels: nl.star ? [nl.star] : [], cons: [], text: BODY_TEXT[key](ctx) });
     };
@@ -159,7 +159,7 @@
       const a = { t: tt, label, f: A.frame(tt, lat, lon) }; a.b = A.bodies(a.f);
       for (const p of a.b.planets) {
         if (seen[p.key] || p.key === 'uranus' || p.key === 'neptune') continue;
-        if (p.alt >= 5 && p.mag < 1.0) { const s = bodyStop(p.key, a, p, { dawn }); s.dawn = dawn; twilight.push(s); seen[p.key] = label; }
+        if (p.alt >= 5 && p.mag < 1.0) { const s = bodyStop(p.key, a, p); s.dawn = dawn; twilight.push(s); seen[p.key] = label; }
       }
     }
 

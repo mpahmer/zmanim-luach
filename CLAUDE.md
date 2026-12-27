@@ -16,6 +16,7 @@ A web app with no build framework and no dependencies to install: plain HTML, CS
 | `vendor/` | The KosherZmanim library, version 0.9.0 |
 | `sw.js` | The offline copy |
 | `tools/build.py` | The release steps below |
+| `NOTICE.txt` | Where the calculations, places and stars come from, and their licences. It has to stay |
 
 ## Releasing a change
 
@@ -30,13 +31,15 @@ A new script or page must also be added to `SHELL` in `sw.js`, or it will be mis
 
 Changing the default of a setting: raise `SETTINGS_VERSION` in `js/app.js` and list the setting under `MOVED_DEFAULTS`, or people with saved settings keep the old default.
 
+**What the offline copy does** (`sw.js`). The page is asked for from the server first, and the saved copy is shown if there is no answer in three seconds. Files whose name carries the current version come straight from the saved copy. So never publish a changed file without a new stamp: phones would keep the old one.
+
 After a release, a phone may need the app closed fully and reopened, sometimes again ten minutes later.
 
 ## Tonight's sky (`sky/`)
 
 `app.js` draws the map and runs the time controls, the tour and "Point at sky". `tour.js` holds the stops and picks what is up on a given night. `guide.js` holds the entries shown when something is tapped. `astro.js` works out the Sun, Moon and planets. `catalog.js` and `sky-data.js` are the stars and constellations.
 
-The Zmanim app loads it in a frame the first time the Sky button is pressed (`renderSky` in `js/app.js`). It passes the place, the time zone and the 12- or 24-hour choice in the address after `#embed&place=`, and again by `postMessage` when the place changes. `#embed` hides the sky's own place button.
+The Zmanim app loads it in a frame the first time the Sky button is pressed (`renderSky` in `js/app.js`). It passes the place, the time zone and the 12- or 24-hour choice in the address after `#place=`, and again by `postMessage` when the place changes. It also sends `hide` and `show` when another page is opened and the sky is returned to, so the sky lets go of the motion sensors and the screen. The sky has no place search of its own: opened by itself, it uses the place the app has saved.
 
 This folder is the only home of the sky: change it here. It began as a separate repository, `mpahmer/tonights-sky`, which was retired on 2026-12-27.
 
@@ -58,6 +61,8 @@ Then publish those files to the existing page, not a new one. It differs from th
 
 The app also hides "use my location" where the browser does not allow it, as inside Claude. `<claude-share>` in the top bar only does something there.
 
-## Not checked on a real device
+## Point at sky
 
-"Point at sky" was first tried on an iPhone on 2026-12-27, where the compass heading proved unusable when the phone points high up. `app.js` therefore moves the picture by the gyroscope and uses the compass only to find north, while the phone is held lower. That version has so far only run with simulated readings. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
+An iPhone's compass heading is unusable when the phone points high up. `app.js` therefore moves the picture by the gyroscope and uses the compass only to find north, while the phone is held lower. This was tried on a real iPhone on 2026-12-27 and works much better than the version before it, so leave `findNorth`, `onOrient` and `stepAim` alone unless you can try the change on a phone. It cannot be tried inside Claude, where motion sensors are blocked.
+
+The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.

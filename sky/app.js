@@ -9,21 +9,13 @@
   const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   const Q = new URLSearchParams(location.search);            // ?at=2026-12-27T20:00:00Z pins "now" (for testing)
   const nowMs = () => Q.get('at') ? Date.parse(Q.get('at')) : Date.now();
-  /* #embed (or ?embed=1): shown inside another app (the Zmanim luach), which supplies the place: first in the address
-     after #place=, then by message whenever its own place changes. The place button is hidden. */
-  let EMBED = Q.get('embed') === '1' || /(^#|&)embed(&|$)/.test(location.hash);     // also switched on by the first place message from the app around it
+  /* The Zmanim luach shows this page in a frame and supplies the place: first in the address, after #place=, then by
+     message whenever its own place changes. Opened by itself, the page uses the place that app has saved. */
   function cleanPlace(p) { return p && isFinite(p.lat) && isFinite(p.lon) && Math.abs(p.lat) <= 90 ? { name: String(p.name || 'My place').slice(0, 80), lat: +p.lat, lon: +p.lon, tz: typeof p.tz === 'string' ? p.tz : null, h12: typeof p.h12 === 'boolean' ? p.h12 : undefined } : null; }
   function placeFromHash() { try { const m = /[#&]place=([^&]+)/.exec(location.hash); return m ? cleanPlace(JSON.parse(decodeURIComponent(m[1]))) : null; } catch (e) { return null; } }
+  function placeOfApp() { const saved = store.get('zmanim-luach.v1'); return cleanPlace(saved && saved.home); }
   const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const PLACES = [
-    ['Israel', [['Jerusalem', 31.778, 35.235], ['Tel Aviv', 32.085, 34.782], ['Haifa', 32.794, 34.990], ["Be'er Sheva", 31.252, 34.791],
-      ['Beit Shemesh', 31.747, 34.988], ["Ra'anana", 32.184, 34.871], ['Tzfat', 32.965, 35.496], ['Eilat', 29.558, 34.952]], 'Asia/Jerusalem'],
-    ['Elsewhere', [['New York', 40.713, -74.006, 'America/New_York'], ['Miami', 25.762, -80.192, 'America/New_York'], ['Chicago', 41.878, -87.630, 'America/Chicago'],
-      ['Los Angeles', 34.052, -118.244, 'America/Los_Angeles'], ['Toronto', 43.653, -79.383, 'America/Toronto'], ['London', 51.507, -0.128, 'Europe/London'],
-      ['Paris', 48.857, 2.352, 'Europe/Paris'], ['Johannesburg', -26.204, 28.047, 'Africa/Johannesburg'], ['Melbourne', -37.814, 144.963, 'Australia/Melbourne'],
-      ['Sydney', -33.869, 151.209, 'Australia/Sydney'], ['Buenos Aires', -34.604, -58.382, 'America/Argentina/Buenos_Aires'], ['Tokyo', 35.677, 139.650, 'Asia/Tokyo']]]
-  ];
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
@@ -509,6 +501,7 @@
     glide = null; chaseT = null;
     state.day = day; state.night = A.night(localNoon(day), lat, lon); state.plan = null;
     const n = state.night, tonight = tonightDay(), isTonight = sameDay(day, tonight), fromTonight = dayDiff(day, tonight);
+    tonightSeen = tonight;
     if (keep === 'offset') { state.t = clamp(n.sunset + off, sliderMin(), sliderMax()); state.live = false; }
     else if (!keep) {
       const now = nowMs();
@@ -567,8 +560,7 @@
   function setMode(mode) { state.mode = mode; state.playing = false; glide = null; chaseT = null; renderSlider(); syncClock(); requestAnimationFrame(() => { measureInsets(); request(); }); }
   function setLoc(loc, keep) {
     if (typeof loc.h12 === 'boolean') state.h12 = loc.h12;
-    state.loc = loc; setTz(); document.body.classList.toggle('h12', state.h12); if (!EMBED) store.set('sky.loc', loc);
-    $('locName').textContent = loc.name;
+    state.loc = loc; setTz(); document.body.classList.toggle('h12', state.h12);
     if (state.tour) endTour();
     state.night = null; state.anchor = null; state.playing = false; nightCache.clear();
     setDay(keep && state.day ? state.day : tonightDay(), keep);
@@ -608,11 +600,33 @@
     const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(e.target.value); if (!m) return;
     if (state.tour) endTour(); state.playing = false; setDay({ y: +m[1], m: +m[2], d: +m[3] }, 'offset');
   });
-  setInterval(() => { if (state.live && !anim && !state.playing) { state.t = nowMs(); syncClock(); request(); } }, 20000);
+  /* The page stays loaded behind the app's other pages, so it can outlive the night it was opened on. */
+  let tonightSeen = null, away = false;
+  function keepUp() {
+    if (!state.day || away || document.hidden || state.tour || anim || state.playing || glide) return;
+    const tonight = tonightDay();
+    if (!sameDay(tonight, tonightSeen)) setDay(sameDay(state.day, tonightSeen) ? tonight : state.day, !sameDay(state.day, tonightSeen));   // still on the old "tonight": move to the new one
+    else if (state.live) { state.t = nowMs(); syncClock(); request(); }
+  }
+  setInterval(keepUp, 20000);
+  document.addEventListener('visibilitychange', keepUp);
+  function putAway() { away = true; stopCompass(); listenOrient(false); state.playing = false; if (state.day) syncClock(); }
+  function bringBack() { away = false; if (heedOrient) listenOrient(true); keepUp(); request(); }
 
   /* ---------- tour ---------- */
   const sheet = $('sheet'), dock = $('dock');
-  function showSheet(on) { sheet.hidden = !on; dock.hidden = on; requestAnimationFrame(() => { measureInsets(); request(); }); }
+  // Android's Back closes what is open on top, where the browser offers a way to do that. Returns a function that undoes it.
+  function onBack(close) {
+    let w = null; try { w = window.CloseWatcher ? new CloseWatcher() : null; } catch (e) { /* Back keeps its usual meaning */ }
+    if (!w) return () => {};
+    w.onclose = close; return () => { w.onclose = null; w.destroy(); };
+  }
+  let sheetBack = null;
+  function showSheet(on) {
+    if (on && !sheetBack) sheetBack = onBack(() => { sheetBack = null; $('sheetClose').click(); });
+    else if (!on && sheetBack) { sheetBack(); sheetBack = null; }
+    sheet.hidden = !on; dock.hidden = on; requestAnimationFrame(() => { measureInsets(); request(); });
+  }
   function startTour(at) { glide = null; chaseT = null; state.tour = true; state.sel = null; state.live = false; state.playing = false; goStop(at || 0); }
   function endTour() { anim = null; state.tour = false; state.stop = -1; showSheet(false); syncClock(); request(); }
   function goStop(i) {
@@ -756,14 +770,14 @@
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('lostpointercapture', up);
   canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
   document.addEventListener('keydown', e => {
-    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !$('locModal').hidden || !$('layersModal').hidden || !$('helpModal').hidden) { if (e.key === 'Escape') closeModals(); return; }
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || modal) { if (e.key === 'Escape' && modal) { closeModal(); e.preventDefault(); } return; }
     const step = state.cam.fov / 12 / degPerPx();
     if (state.tour && e.key === 'ArrowRight') $('nextBtn').click();
     else if (state.tour && e.key === 'ArrowLeft') goStop(state.stop - 1);
     else if (e.key === 'ArrowLeft') pan(step, 0); else if (e.key === 'ArrowRight') pan(-step, 0);
     else if (e.key === 'ArrowUp') pan(0, step); else if (e.key === 'ArrowDown') pan(0, -step);
     else if (e.key === '+' || e.key === '=') zoom(0.85); else if (e.key === '-') zoom(1.18);
-    else if (e.key === 'Escape') $('sheetClose').click();
+    else if (e.key === 'Escape' && !sheet.hidden) $('sheetClose').click();
     else return;
     e.preventDefault();
   });
@@ -773,7 +787,7 @@
      the back of the phone points (the centre of the view), and which way the screen's "up" and "right" lie.
      The view looks along the first; the roll is how far the screen's up leans from straight up, and the whole
      picture is turned by that much so the horizon on screen stays level with the real one. */
-  let compassOn = false, orientSeen = 0, aimed = null, wake = null, hintTimer = 0;
+  let compassOn = false, heedOrient = false, orientSeen = 0, aimed = null, wake = null, hintTimer = 0;
   let aimTo = null, aimNow = null, aimMoving = false;       // how the phone is held, and how the picture stands: each { f, u }, the forward and up directions
   const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   const aimOff = { az: 0, alt: 0 };                         // set by dragging, to line the picture up with the real sky
@@ -828,7 +842,15 @@
     if (aimMoving) request();
   }
   document.addEventListener('visibilitychange', () => { north.turn = null; north.n = north.off = 0; });   // the gyroscope may count from elsewhere afterwards
-  function listenOrient() { if (compassOn) return; compassOn = true; window.addEventListener('deviceorientationabsolute', onOrient); window.addEventListener('deviceorientation', onOrient); }
+  function listenOrient(on) {
+    if (compassOn === on) return; compassOn = on;
+    for (const type of ['deviceorientationabsolute', 'deviceorientation']) window[on ? 'addEventListener' : 'removeEventListener'](type, onOrient);
+  }
+  async function keepAwake() {      // a phone lets go of this whenever the page is out of sight, so it is asked for again on coming back
+    if (!state.compass || !navigator.wakeLock || (wake && !wake.released)) return;
+    try { const w = await navigator.wakeLock.request('screen'); if (state.compass) wake = w; else w.release(); } catch (e) { /* the screen may dim; nothing else changes */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
   function showAimButtons() { $('aimBtn').hidden = false; $('aimBtn2').hidden = false; }
   function setAimButtons() { for (const id of ['aimBtn', 'aimBtn2']) $(id).setAttribute('aria-pressed', state.compass); $('aimLabel').textContent = state.compass ? 'Stop pointing' : 'Point at sky'; }
   function stopCompass() {
@@ -840,14 +862,13 @@
   }
   async function startCompass() {
     try { if (DOE && typeof DOE.requestPermission === 'function' && (await DOE.requestPermission()) !== 'granted') return; } catch (e) { return; }
-    listenOrient(); aimTo = aimNow = null; anim = null; state.compass = true; setAimButtons();
+    heedOrient = true; listenOrient(true); aimTo = aimNow = null; anim = null; state.compass = true; setAimButtons();
     if (state.cam.fov > 75 || state.cam.fov < 40) state.cam.fov = 70;
     $('aimHint').hidden = false; clearTimeout(hintTimer); hintTimer = setTimeout(() => { $('aimHint').hidden = true; }, 9000);
-    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may dim; nothing else changes */ }
-    request();
+    keepAwake(); request();
   }
   const DOE = window.DeviceOrientationEvent;
-  if (DOE && typeof DOE.requestPermission === 'function') showAimButtons(); else if (DOE) listenOrient();
+  if (DOE && typeof DOE.requestPermission === 'function') showAimButtons(); else if (DOE) { heedOrient = true; listenOrient(true); }
   for (const id of ['aimBtn', 'aimBtn2']) $(id).addEventListener('click', () => { if (state.compass) stopCompass(); else startCompass(); });
   $('aim').addEventListener('click', () => { if (aimed && !state.tour) select(aimed); });
   // what the crosshair is on: the nearest thing to the centre, with planets, the Moon and bright stars winning ties
@@ -867,74 +888,18 @@
   }
 
   /* ---------- dialogs ---------- */
-  function closeModals() { $('locModal').hidden = true; $('layersModal').hidden = true; $('helpModal').hidden = true; }
-  document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) closeModals(); }));
-  // search over the built-in list of places; spellings are loosened so "Beit", "Bet", "Kiryat", "Qiryat" all match
-  const loosen = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/beit/g, 'bet').replace(/q/g, 'k').replace(/tz/g, 'ts').replace(/[^a-z ]/g, '').replace(/(.)\1/g, '$1').replace(/\s+/g, ' ').trim();
-  let PL = null;
-  function places() {
-    if (PL) return PL; PL = [];
-    const P = window.SKY_PLACES; if (!P) return PL;
-    let dn = null; try { dn = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { /* codes will do */ }
-    const cn = {};
-    for (const line of P.list.split('\n')) {
-      const [nm, cc, prov, lat, lon, tz] = line.split('|'), names = nm.split('=');
-      if (cc && !(cc in cn)) { try { cn[cc] = dn ? dn.of(cc) : cc; } catch (e) { cn[cc] = cc; } }
-      PL.push({ name: names[0], keys: names.map(loosen), region: [prov, cn[cc]].filter(Boolean).join(', '), lat: +lat, lon: +lon, tz: P.tz[+tz] });
-    }
-    return PL;
+  let modal = null, modalBack = null, modalFrom = null;
+  function openModal(id, from) {
+    modal = $(id); modalFrom = from; modal.hidden = false; modalBack = onBack(closeModal);
+    modal.querySelector('[data-close]').focus();
   }
-  function searchPlaces() {
-    const q = loosen($('placeSearch').value), box = $('placeResults'), qs = q.replace(/ /g, '');
-    box.textContent = ''; $('placeNone').hidden = true; $('placeList').hidden = q.length >= 2;
-    if (q.length < 2) { box.hidden = true; return; }
-    const found = [];
-    places().forEach((p, i) => {
-      let rank = 9;
-      for (const k of p.keys) rank = Math.min(rank, k.startsWith(q) || k.replace(/ /g, '').startsWith(qs) ? 0 : k.includes(' ' + q) ? 1 : q.length >= 3 && k.includes(q) ? 2 : 9);
-      if (rank < 9) found.push([rank, p.tz === state.loc.tz ? 0 : 1, i, p]);
-    });
-    found.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-    for (const [, , , p] of found.slice(0, 12)) {
-      const bt = document.createElement('button'), sm = document.createElement('small'); bt.type = 'button'; bt.textContent = p.name; sm.textContent = p.region; bt.append(sm);
-      bt.addEventListener('click', () => { setLoc({ name: p.name, lat: p.lat, lon: p.lon, tz: p.tz }); closeModals(); });
-      box.append(bt);
-    }
-    box.hidden = !found.length; $('placeNone').hidden = !!found.length;
+  function closeModal() {
+    if (!modal) return;
+    modal.hidden = true; modalBack(); modalFrom.focus({ preventScroll: true }); modal = modalBack = modalFrom = null;
   }
-  $('placeSearch').addEventListener('input', searchPlaces);
-  function renderPlaces() {
-    const box = $('placeList'); box.textContent = '';
-    for (const [group, list, gtz] of PLACES) {
-      const hd = document.createElement('p'); hd.className = 'group'; hd.textContent = group;
-      const grid = document.createElement('div'); grid.className = 'places'; grid.style.marginTop = '12px';
-      for (const [name, lat, lon, tz] of list) {
-        const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = name; bt.setAttribute('aria-pressed', state.loc.name === name);
-        bt.addEventListener('click', () => { setLoc({ name, lat, lon, tz: tz || gtz }); closeModals(); });
-        grid.append(bt);
-      }
-      box.append(hd, grid);
-    }
-  }
-  $('locBtn').addEventListener('click', () => { renderPlaces(); $('placeSearch').parentElement.hidden = !window.SKY_PLACES; $('placeSearch').value = ''; searchPlaces(); $('geoNote').hidden = true; $('locModal').hidden = false; });
-  $('layersBtn').addEventListener('click', () => { $('layersModal').hidden = false; });
-  $('helpBtn').addEventListener('click', () => { $('helpModal').hidden = false; });
-  $('coordForm').addEventListener('submit', e => {
-    e.preventDefault();
-    const lat = parseFloat($('latIn').value), lon = parseFloat($('lonIn').value);
-    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return;
-    setLoc({ name: `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`, lat, lon, tz: null }); closeModals();
-  });
-  let geoOK = 'geolocation' in navigator;
-  try { const fp = document.featurePolicy || document.permissionsPolicy; if (fp && fp.allowsFeature && !fp.allowsFeature('geolocation')) geoOK = false; } catch (e) { /* older browser */ }
-  $('geoBtn').hidden = !geoOK;
-  $('geoBtn').addEventListener('click', () => {
-    const note = $('geoNote'); note.hidden = false; note.textContent = 'Finding your location…';
-    navigator.geolocation.getCurrentPosition(
-      p => { setLoc({ name: 'My location', lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3), tz: null }); closeModals(); },
-      () => { note.textContent = 'Could not get your location. Allow location access for this page, or choose a city below.'; },
-      { timeout: 15000, maximumAge: 600000 });
-  });
+  document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) closeModal(); }));
+  $('layersBtn').addEventListener('click', e => openModal('layersModal', e.currentTarget));
+  $('helpBtn').addEventListener('click', e => openModal('helpModal', e.currentTarget));
   const OPTS = { optLines: 'lines', optNames: 'names', optMw: 'mw', optRed: 'red' };
   function applyLayers() { for (const id in OPTS) $(id).checked = state.layers[OPTS[id]]; $('red').hidden = !state.layers.red; request(); }
   for (const id in OPTS) $(id).addEventListener('change', e => { state.layers[OPTS[id]] = e.target.checked; store.set('sky.layers', state.layers); applyLayers(); });
@@ -942,19 +907,12 @@
   /* ---------- start ---------- */
   function start(saved) {
     saved = saved || {};
-    const loc = (EMBED && placeFromHash()) || saved.loc || (!EMBED && store.get('sky.loc'));
-    if (EMBED) document.body.classList.add('embed');
+    const loc = placeFromHash() || saved.loc || placeOfApp();
     try { state.h12 = !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; } catch (e) { /* 24-hour */ }
-    if (loc && typeof loc.h12 === 'boolean') state.h12 = loc.h12;
+    if (loc) { state.loc = loc; if (typeof loc.h12 === 'boolean') state.h12 = loc.h12; }
     document.body.classList.toggle('h12', state.h12);
-    if (loc && typeof loc.lat === 'number') state.loc = loc;
-    else { // first visit: start at the largest listed place in this device's time zone
-      let dtz = ''; try { dtz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { /* keep the default */ }
-      const p = dtz && dtz !== state.loc.tz && places().find(x => x.tz === dtz);
-      if (p) state.loc = { name: p.name, lat: p.lat, lon: p.lon, tz: p.tz };
-    }
     Object.assign(state.layers, store.get('sky.layers') || {}, saved.layers || {});
-    setTz(); $('locName').textContent = state.loc.name;
+    setTz();
     resize(); applyLayers();
     if (saved.mode === 'year') state.mode = 'year';
     if (saved.day) { state.t = saved.t; state.live = !!saved.live; setDay(saved.day, true); } else setDay(tonightDay());
@@ -970,11 +928,12 @@
   }
   if (window.parent !== window) {
     window.addEventListener('message', e => {
-      if (e.source !== window.parent || !e.data || e.data.zl !== 'place') return;
+      if (e.source !== window.parent || !e.data) return;
+      if (e.data.zl === 'hide') putAway(); else if (e.data.zl === 'show') bringBack();
+      if (e.data.zl !== 'place') return;
       const p = cleanPlace(e.data.place), c = state.loc; if (!p) return;
-      if (!EMBED) { EMBED = true; document.body.classList.add('embed'); }
       // a phone that follows its own position reports small moves all the time: those do not restart the sky
-      if (Math.abs(c.lat - p.lat) < 0.02 && Math.abs(c.lon - p.lon) < 0.02 && p.tz === c.tz && (p.h12 === undefined || p.h12 === state.h12)) { c.name = p.name; $('locName').textContent = p.name; return; }
+      if (Math.abs(c.lat - p.lat) < 0.02 && Math.abs(c.lon - p.lon) < 0.02 && p.tz === c.tz && (p.h12 === undefined || p.h12 === state.h12)) { c.name = p.name; return; }
       setLoc(p);
     });
     try { window.parent.postMessage({ zl: 'sky-ready' }, '*'); } catch (e) { /* not framed after all */ }
@@ -984,5 +943,4 @@
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => ({ loc: state.loc, day: state.day, t: state.t, live: state.live, mode: state.mode, cam: state.cam, layers: state.layers, stop: state.tour ? state.stop : -1 }));
   if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
-  try { if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window.self && document.querySelector('link[rel="manifest"]')) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* framed or unsupported */ }
 })();
