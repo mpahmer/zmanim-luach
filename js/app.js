@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('bfb3c159ac');
+})('fcfe8be853');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
@@ -1210,6 +1210,18 @@
     });
   }
 
+  // The starting settings in words, read from the settings themselves so that this list cannot fall behind them.
+  function defaultFacts() {
+    var d = OP.DEFAULT_SETTINGS;
+    var lines = ['dawn', 'tallis', 'sunrise', 'sunset', 'shema', 'prayers', 'earliest_mincha', 'mincha', 'plug_hamincha', 'nightfall',
+      'eat_chametz', 'burn_chametz', 'levana_earliest', 'levana_latest'].map(function (key) {
+      var choice = ZMANIM[key].choices.filter(function (c) { return c[0] === d[key]; })[0];
+      return ZMANIM[key].title.replace(/ \(.*\)$/, '') + ': ' + choice[1];
+    });
+    lines.push('Candle lighting: ' + d.candles + ' minutes before sunset, everywhere');
+    return lines;
+  }
+
   function openSettings(focus) {
     openSheet('Settings', function (body) {
       var s = state.settings;
@@ -1284,7 +1296,9 @@
       } }));
 
       section('about', 'About');
-      body.appendChild(h('p', { text: 'Calculations by KosherZmanim, the JavaScript edition of Eliyahu Hershfeld’s KosherJava library. The rows, choices and defaults follow the Halachic Times app by Moshe Waisberg (Apache License 2.0). Places and time zones from GeoNames (CC BY 4.0).' }));
+      body.appendChild(h('p', { text: 'Calculations by KosherZmanim, the JavaScript edition of Eliyahu Hershfeld’s KosherJava library. The rows and the wording of the choices follow the Halachic Times app by Moshe Waisberg (Apache License 2.0), with fewer opinions offered. Places and time zones from GeoNames (CC BY 4.0).' }));
+      body.appendChild(h('p', { text: 'The defaults are this app’s own, not the Halachic Times app’s. A new install starts with:' }));
+      body.appendChild(h('ul', { class: 'set-facts', id: 'set-defaults' }, defaultFacts().map(function (line) { return h('li', { text: line }); })));
       body.appendChild(h('p', { text: 'Computed times are a guide. Close to a deadline, leave a few minutes’ margin and follow your rav.' }));
 
       if (focus) {
