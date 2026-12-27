@@ -11,7 +11,7 @@
   const nowMs = () => Q.get('at') ? Date.parse(Q.get('at')) : Date.now();
   /* #embed (or ?embed=1): shown inside another app (the Zmanim luach), which supplies the place: first in the address
      after #place=, then by message whenever its own place changes. The place button is hidden. */
-  const EMBED = Q.get('embed') === '1' || /(^#|&)embed(&|$)/.test(location.hash);
+  let EMBED = Q.get('embed') === '1' || /(^#|&)embed(&|$)/.test(location.hash);     // also switched on by the first place message from the app around it
   function cleanPlace(p) { return p && isFinite(p.lat) && isFinite(p.lon) && Math.abs(p.lat) <= 90 ? { name: String(p.name || 'My place').slice(0, 80), lat: +p.lat, lon: +p.lon, tz: typeof p.tz === 'string' ? p.tz : null, h12: typeof p.h12 === 'boolean' ? p.h12 : undefined } : null; }
   function placeFromHash() { try { const m = /[#&]place=([^&]+)/.exec(location.hash); return m ? cleanPlace(JSON.parse(decodeURIComponent(m[1]))) : null; } catch (e) { return null; } }
   const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -922,10 +922,11 @@
     syncClock(); request();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(request);
   }
-  if (EMBED) {
+  if (window.parent !== window) {
     window.addEventListener('message', e => {
       if (e.source !== window.parent || !e.data || e.data.zl !== 'place') return;
       const p = cleanPlace(e.data.place), c = state.loc; if (!p) return;
+      if (!EMBED) { EMBED = true; document.body.classList.add('embed'); }
       // a phone that follows its own position reports small moves all the time: those do not restart the sky
       if (Math.abs(c.lat - p.lat) < 0.02 && Math.abs(c.lon - p.lon) < 0.02 && p.tz === c.tz && (p.h12 === undefined || p.h12 === state.h12)) { c.name = p.name; $('locName').textContent = p.name; return; }
       setLoc(p);
