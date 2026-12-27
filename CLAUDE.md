@@ -64,4 +64,4 @@ The app also hides "use my location" where the browser does not allow it, as ins
 
 ## Not checked on a real device
 
-"Point at sky" (compass and tilt) was only tried with simulated input on a computer. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
+"Point at sky" was first tried on an iPhone on 2026-12-27, where the compass heading proved unusable when the phone points high up. `app.js` therefore moves the picture by the gyroscope and uses the compass only to find north, while the phone is held lower. That version has so far only run with simulated readings. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
