@@ -151,8 +151,9 @@
   function draw() {
     const { lat, lon } = state.loc;
     const gf = glide ? glideFrame() : null;
-    const f = gf ? A.frame(gf.t, lat, lon, gf.lst) : A.frame(state.t, lat, lon), b = A.bodies(f);
-    cur = { f, b };
+    const key = `${gf ? gf.t + '/' + gf.lst : state.t}/${lat}/${lon}`;       // where things are changes with the time and place, not with the view
+    if (!cur || cur.key !== key) { const f = gf ? A.frame(gf.t, lat, lon, gf.lst) : A.frame(state.t, lat, lon); cur = { f, b: A.bodies(f), key }; }
+    const { f, b } = cur;
     insetB = lerp(insetB, insetBT, 0.22); insetL = lerp(insetL, insetLT, 0.22);
     if (Math.abs(insetB - insetBT) < 0.5) insetB = insetBT; else request();
     if (Math.abs(insetL - insetLT) < 0.5) insetL = insetLT; else request();
@@ -430,8 +431,9 @@
       if (state.t >= max) { state.t = max; state.playing = false; }
       syncClock(); request();
     }
+    if (state.compass) stepAim(dt);
     draw();
-    if (!anim && !state.playing && !glide && chaseT == null) lastTick = 0;
+    if (!anim && !state.playing && !glide && chaseT == null && !aimMoving) lastTick = 0;
   }
   function homeAlt(bottom) { // camera altitude that rests the horizon just above the bottom panel
     const c = (H - bottom) / 2 + (W < 760 ? 18 : 0);
@@ -771,42 +773,74 @@
      the back of the phone points (the centre of the view), and which way the screen's "up" and "right" lie.
      The view looks along the first; the roll is how far the screen's up leans from straight up, and the whole
      picture is turned by that much so the horizon on screen stays level with the real one. */
-  let sv = null, compassOn = false, orientSeen = 0, aimed = null, wake = null, hintTimer = 0;
+  let compassOn = false, orientSeen = 0, aimed = null, wake = null, hintTimer = 0;
+  let aimTo = null, aimNow = null, aimMoving = false;       // how the phone is held, and how the picture stands: each { f, u }, the forward and up directions
   const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   const aimOff = { az: 0, alt: 0 };                         // set by dragging, to line the picture up with the real sky
-  const blend = (o, n) => o ? [o[0] * 0.82 + n[0] * 0.18, o[1] * 0.82 + n[1] * 0.18, o[2] * 0.82 + n[2] * 0.18] : n;
+  const unit = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /* An iPhone gives two things: angles from its gyroscope, which are steady in every position but count from an
+     arbitrary direction, and a compass heading, which knows north but swings wildly once the phone points high up.
+     So the movement comes from the gyroscope alone, and the compass only sets, slowly, where north is (`north.turn`),
+     and only while the phone is held in a position where its heading can be trusted. */
+  const north = { turn: null, n: 0, off: 0 };
+  function findNorth(heading, accuracy, X, Z) {
+    const turn = heading * RAD - (Math.atan2(X[0], X[1]) - Math.PI / 2);        // the phone's right-hand side, less a quarter turn, is where it faces, even straight up
+    const trusted = -Z[2] < 0.7 && -Z[2] > -0.8 && Math.abs(X[2]) < 0.4 && !(accuracy < 0);
+    if (north.turn == null) north.turn = turn;                                  // better than nothing until a trusted one comes
+    if (!trusted) return;
+    const d = Math.atan2(Math.sin(turn - north.turn), Math.cos(turn - north.turn));
+    north.off = Math.abs(d) > 0.44 ? north.off + 1 : 0;
+    if (north.off > 60) north.n = north.off = 0;                                // far off for a whole second: the gyroscope's zero has moved, start over
+    north.n++; north.turn += d * Math.max(1 / north.n, 0.01);
+  }
   function onOrient(e) {
-    let alpha = e.alpha; const beta = e.beta, gamma = e.gamma;
-    if (e.webkitCompassHeading != null) alpha = 360 - e.webkitCompassHeading;        // iPhone
-    else if (!e.absolute && e.type !== 'deviceorientationabsolute') return;
+    const alpha = e.alpha, beta = e.beta, gamma = e.gamma, iphone = e.webkitCompassHeading != null;
+    if (!iphone && !e.absolute && e.type !== 'deviceorientationabsolute') return;
     if (alpha == null || beta == null || gamma == null) return;
     if (++orientSeen > 2 && coarse) showAimButtons();
     if (!state.compass) return;
     const sa = Math.sin(alpha * RAD), ca = Math.cos(alpha * RAD), sb = Math.sin(beta * RAD), cb = Math.cos(beta * RAD), sg = Math.sin(gamma * RAD), cg = Math.cos(gamma * RAD);
     // the phone's own right, top and face directions, each as (east, north, up)
     const X = [ca * cg - sa * sb * sg, cg * sa + ca * sb * sg, -cb * sg], Y = [-cb * sa, ca * cb, sb], Z = [cg * sa * sb + ca * sg, sa * sg - ca * cg * sb, cb * cg];
+    if (iphone) findNorth(e.webkitCompassHeading, e.webkitCompassAccuracy, X, Z);
     const turn = ((screen.orientation && screen.orientation.angle) || +window.orientation || 0) * RAD, st = Math.sin(turn), ct = Math.cos(turn);   // screen turned to landscape
-    sv = { f: blend(sv && sv.f, [-Z[0], -Z[1], -Z[2]]), u: blend(sv && sv.u, [X[0] * st + Y[0] * ct, X[1] * st + Y[1] * ct, X[2] * st + Y[2] * ct]) };
-    const fl = Math.hypot(sv.f[0], sv.f[1], sv.f[2]) || 1, f = [sv.f[1] / fl, sv.f[0] / fl, sv.f[2] / fl], u = [sv.u[1], sv.u[0], sv.u[2]];   // now (north, east, up)
-    const az = Math.atan2(f[1], f[0]), alt = Math.asin(clamp(f[2], -1, 1));
-    const r0 = [-Math.sin(az), Math.cos(az), 0], u0 = [-Math.sin(alt) * Math.cos(az), -Math.sin(alt) * Math.sin(az), Math.cos(alt)];
-    state.cam.roll = Math.atan2(-(u[0] * r0[0] + u[1] * r0[1]), u[0] * u0[0] + u[1] * u0[1] + u[2] * u0[2]);
-    state.cam.az = A.mod(az * DEG + aimOff.az, 360); state.cam.alt = clamp(alt * DEG + aimOff.alt, 3, 89.5);
+    const cn = Math.cos(iphone ? north.turn : 0), sn = Math.sin(iphone ? north.turn : 0), world = v => [v[1] * cn - v[0] * sn, v[0] * cn + v[1] * sn, v[2]];   // to true (north, east, up)
+    aimTo = { f: world([-Z[0], -Z[1], -Z[2]]), u: world([X[0] * st + Y[0] * ct, X[1] * st + Y[1] * ct, X[2] * st + Y[2] * ct]) };
     request();
   }
+  /* Runs with every drawn frame, so the picture moves evenly however unevenly the readings arrive. Small tremors
+     are smoothed strongly and real movements followed closely. Whole directions are eased, never the compass
+     direction by itself: that has no meaning straight overhead, where it can jump half a circle in an instant. */
+  function stepAim(dt) {
+    aimMoving = false; if (!aimTo) return;
+    if (!aimNow || dot(aimNow.f, aimTo.f) < 0) aimNow = { f: aimTo.f, u: aimTo.u };
+    const gap = Math.max(Math.acos(clamp(dot(aimNow.f, aimTo.f), -1, 1)), Math.acos(clamp(dot(aimNow.u, aimTo.u), -1, 1)));
+    const k = gap < 0.0002 ? 1 : 1 - Math.exp(-(dt || 16) / lerp(170, 45, clamp(gap / 0.1, 0, 1)));
+    const f = unit(aimNow.f.map((x, i) => lerp(x, aimTo.f[i], k))), u1 = aimNow.u.map((x, i) => lerp(x, aimTo.u[i], k)), d = dot(u1, f);
+    const u = unit(u1.map((x, i) => x - d * f[i]));
+    aimNow = { f, u }; aimMoving = k < 1;
+    const so = Math.sin(aimOff.alt * RAD), co = Math.cos(aimOff.alt * RAD), F = f.map((x, i) => x * co + u[i] * so), U = u.map((x, i) => x * co - f[i] * so);
+    const az = Math.atan2(F[1], F[0]), alt = Math.asin(clamp(F[2], -1, 1));
+    const r0 = [-Math.sin(az), Math.cos(az), 0], u0 = [-Math.sin(alt) * Math.cos(az), -Math.sin(alt) * Math.sin(az), Math.cos(alt)];
+    state.cam.roll = Math.atan2(-dot(U, r0), dot(U, u0));
+    state.cam.az = A.mod(az * DEG + aimOff.az, 360); state.cam.alt = clamp(alt * DEG, 3, 90);
+    if (aimMoving) request();
+  }
+  document.addEventListener('visibilitychange', () => { north.turn = null; north.n = north.off = 0; });   // the gyroscope may count from elsewhere afterwards
   function listenOrient() { if (compassOn) return; compassOn = true; window.addEventListener('deviceorientationabsolute', onOrient); window.addEventListener('deviceorientation', onOrient); }
   function showAimButtons() { $('aimBtn').hidden = false; $('aimBtn2').hidden = false; }
   function setAimButtons() { for (const id of ['aimBtn', 'aimBtn2']) $(id).setAttribute('aria-pressed', state.compass); $('aimLabel').textContent = state.compass ? 'Stop pointing' : 'Point at sky'; }
   function stopCompass() {
     if (!state.compass) return;
-    state.compass = false; state.cam.roll = 0; aimOff.az = aimOff.alt = 0; aimed = null; sv = null;
+    state.compass = false; state.cam.roll = 0; aimOff.az = aimOff.alt = 0; aimed = null; aimTo = aimNow = null; aimMoving = false; north.turn = null; north.n = north.off = 0;
     $('aim').hidden = true; $('aimHint').hidden = true; setAimButtons();
     try { if (wake) wake.release(); } catch (e) { /* already released */ } wake = null;
     request();
   }
   async function startCompass() {
     try { if (DOE && typeof DOE.requestPermission === 'function' && (await DOE.requestPermission()) !== 'granted') return; } catch (e) { return; }
-    listenOrient(); sv = null; anim = null; state.compass = true; setAimButtons();
+    listenOrient(); aimTo = aimNow = null; anim = null; state.compass = true; setAimButtons();
     if (state.cam.fov > 75 || state.cam.fov < 40) state.cam.fov = 70;
     $('aimHint').hidden = false; clearTimeout(hintTimer); hintTimer = setTimeout(() => { $('aimHint').hidden = true; }, 9000);
     try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { /* the screen may dim; nothing else changes */ }

@@ -38,11 +38,7 @@ After a release, a phone may need the app closed fully and reopened, sometimes a
 
 The Zmanim app loads it in a frame the first time the Sky button is pressed (`renderSky` in `js/app.js`). It passes the place, the time zone and the 12- or 24-hour choice in the address after `#embed&place=`, and again by `postMessage` when the place changes. `#embed` hides the sky's own place button.
 
-There is also a standalone version in the repository `mpahmer/tonights-sky`. Its six scripts are the same as the ones here; only the page differs (its own fonts, icons and place search). To keep the two alike, make sky changes there, then run:
-
-    python3 tools/build.py sky ../tonights-sky
-
-That copies the scripts, adapts the page and stamps. **It overwrites `sky/`**, so carry over anything that was changed only here first. When releasing the standalone version, raise the number in `CACHE` in its own `sw.js`.
+This folder is the only home of the sky: change it here. It began as a separate repository, `mpahmer/tonights-sky`, which was retired on 2026-12-27.
 
 The tour used to have a read-aloud button. It was removed on purpose because the voice sounded bad, so do not add it back.
 
@@ -64,4 +60,4 @@ The app also hides "use my location" where the browser does not allow it, as ins
 
 ## Not checked on a real device
 
-"Point at sky" (compass and tilt) was only tried with simulated input on a computer. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
+"Point at sky" was first tried on an iPhone on 2026-12-27, where the compass heading proved unusable when the phone points high up. `app.js` therefore moves the picture by the gyroscope and uses the compass only to find north, while the phone is held lower. That version has so far only run with simulated readings. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.

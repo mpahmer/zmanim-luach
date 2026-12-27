@@ -3,7 +3,6 @@
 
   python3 tools/build.py stamp              give the app a new version if any of its files changed
   python3 tools/build.py check              look for mistakes that would break an update on phones
-  python3 tools/build.py sky PATH           bring sky/ up to date from a copy of the tonights-sky repository, then stamp
   python3 tools/build.py claude-copy OUT    write the files for the "Zmanim luach" page in Claude into the folder OUT
 
 CLAUDE.md explains when to use each one.
@@ -97,28 +96,6 @@ def check():
     print(f'version {build}: all files agree')
 
 
-def sky(source):
-    source = Path(source).resolve()
-    build = current_build()
-    page = read(source / 'index.html')
-    for old, new in [
-        ('<link rel="manifest" href="manifest.webmanifest">\n', ''),
-        ('<link rel="icon" href="icon-192.png">', '<link rel="icon" href="../icons/icon-192.png">'),
-        ('<link rel="apple-touch-icon" href="icon-192.png">', '<link rel="apple-touch-icon" href="../icons/icon-192.png">'),
-        ('family=Atkinson+Hyperlegible:wght@400;700&family=Marcellus&', 'family=Assistant:wght@400;500;600;700&family=Frank+Ruhl+Libre:wght@400;500;700&'),
-        ('Marcellus capitals name\n     the sky, Atkinson Hyperlegible carries everything that has to be read. Single theme by choice.',
-         "Frank Ruhl Libre and Assistant, the\n     Zmanim luach's own faces, since this page is shown inside it. Single theme by choice."),
-        ('--display:"Marcellus","Palatino Linotype",Palatino,Georgia,serif;', '--display:"Frank Ruhl Libre","Times New Roman",serif;'),
-        ('--body:"Atkinson Hyperlegible","Segoe UI",Roboto,Helvetica,Arial,sans-serif;', '--body:"Assistant","Segoe UI",Roboto,Arial,sans-serif;'),
-        ('<script src="places.js"></script>\n', ''),   # the place comes from the Zmanim app
-    ] + [(f'<script src="{name}"></script>', f'<script src="{name}?v={build}"></script>') for name in SKY_SCRIPTS]:
-        page = swap(page, old, new, 'tonights-sky/index.html')
-    for name in SKY_SCRIPTS:
-        shutil.copyfile(source / name, ROOT / 'sky' / name)
-    write(ROOT / 'sky/index.html', page)
-    stamp()
-
-
 def claude_copy(out):
     """The page in Claude has no install or offline copy, takes the calculation library from a CDN, and carries no version."""
     out, build = Path(out).resolve(), current_build()
@@ -160,8 +137,6 @@ if __name__ == '__main__':
         stamp()
     elif args == ['check']:
         check()
-    elif len(args) == 2 and args[0] == 'sky':
-        sky(args[1])
     elif len(args) == 2 and args[0] == 'claude-copy':
         claude_copy(args[1])
     else:
