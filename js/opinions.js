@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('f58da8db68');
+})('a4097fb612');
 /*
  * The choices offered for every zman, and the settings the app starts with.
  *

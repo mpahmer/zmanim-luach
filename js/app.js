@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('f58da8db68');
+})('a4097fb612');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * All the calculating is in engine.js; this file only decides what to show.
@@ -1739,21 +1739,28 @@
   // so a cell here and the same line on the Today page are the same number.
   var TRENDS_KEY = 'zmanim-luach.trends';
   // Column heading, and what its second line says.
+  // Two times that come once a week, read off the same day lists as the Today page: candle lighting on Friday,
+  // and the end of Shabbat on Saturday night. In the week and month tables they fill those days' rows; in the year
+  // table, one row a Friday, they stand side by side in the row of that Shabbat.
+  var TREND_WEEKLY = { candles: OP.TITLES.candles, shabbat_ends: OP.TITLES.shabbath_ends };
+  var TREND_ALL = E.TREND_KEYS.slice(0, E.TREND_KEYS.indexOf('sunset')).concat(['candles'], E.TREND_KEYS.slice(E.TREND_KEYS.indexOf('sunset')), ['shabbat_ends']);
+  function trendTitle(key) { return TREND_WEEKLY[key] || ZMANIM[key].title; }
   var TREND_COLS = {
+    candles: ['Candles', 'Friday'], shabbat_ends: ['Shabbat', 'ends'],
     dawn: ['Dawn', ''], tallis: ['Tallis', 'earliest'], sunrise: ['Sunrise', 'Azimuth'], shema: ['Shema', 'latest'],
     prayers: ['Tefillah', 'latest'], midday: ['Midday', 'Altitude'], earliest_mincha: ['Mincha', 'earliest'],
     mincha: ['Mincha', 'ketana'], plug_hamincha: ['Plag', ''], sunset: ['Sunset', 'Azimuth'], nightfall: ['Nightfall', '']
   };
   var TREND_DASH = { dawn: '1 3.5', tallis: '5 2.5 1 2.5', shema: '6 3', prayers: '2 2.5', midday: '9 3 2 3', earliest_mincha: '6 2',
-    mincha: '3 2.5', plug_hamincha: '1 2.5', nightfall: '5 3' };
-  var TREND_EARLY = { dawn: 1, tallis: 1, sunrise: 1 }, TREND_LATE = { mincha: 1, plug_hamincha: 1, sunset: 1, nightfall: 1 };
+    mincha: '3 2.5', plug_hamincha: '1 2.5', nightfall: '5 3', candles: '1.5 2', shabbat_ends: '7 2 2 2' };
+  var TREND_EARLY = { dawn: 1, tallis: 1, sunrise: 1 }, TREND_LATE = { mincha: 1, plug_hamincha: 1, candles: 1, sunset: 1, nightfall: 1, shabbat_ends: 1 };
   var TREND_MAX = 4, TREND_DAYS = 366, TREND_MARGIN = 30, TREND_STEP = 91;
   var SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Shabbat'];
 
   function loadTrendPrefs() {
     var saved = null;
     try { saved = JSON.parse(localStorage.getItem(TRENDS_KEY)); } catch (e) { saved = null; }
-    var cols = saved && Array.isArray(saved.cols) ? E.TREND_KEYS.filter(function (k) { return saved.cols.indexOf(k) >= 0; }).slice(0, TREND_MAX) : [];
+    var cols = saved && Array.isArray(saved.cols) ? TREND_ALL.filter(function (k) { return saved.cols.indexOf(k) >= 0; }).slice(0, TREND_MAX) : [];
     if (!cols.length) cols = ['sunrise', 'midday', 'sunset'];
     // how much the table shows; an earlier version kept "daily" or "weekly" instead
     var span = saved && (saved.span === 'week' || saved.span === 'month' || saved.span === 'year') ? saved.span : saved && saved.week ? 'year' : 'month';
@@ -1767,7 +1774,7 @@
     var first = new Date(Date.UTC(ymd.y, ymd.m - 1 + n, 1)), y = first.getUTCFullYear(), m = first.getUTCMonth() + 1;
     return { y: y, m: m, d: Math.min(ymd.d, new Date(Date.UTC(y, m, 0)).getUTCDate()) };
   }
-  function trendName(key) { return ZMANIM[key].title.replace(/ \([^()]*[\u0590-\u05FF][^()]*\)$/, ''); }
+  function trendName(key) { return trendTitle(key).replace(/ \([^()]*[\u0590-\u05FF][^()]*\)$/, ''); }
   function lengthText(span) {
     var s = Math.round(span / 1000);
     return Math.floor(s / 3600) + 'h ' + two(Math.floor(s % 3600 / 60)) + 'm ' + two(s % 60) + 's';
@@ -1792,8 +1799,14 @@
     var key = JSON.stringify([loc.lat, loc.lon, loc.tz, loc.elev || 0, isoOf(start), keys, state.settings]);
     if (view.trendCache && view.trendCache.key === key) return view.trendCache;
     var all = E.trendDays(loc, E.addDays(start, -TREND_MARGIN), TREND_DAYS + 2 * TREND_MARGIN, state.settings, keys);
-    view.trendCache = { key: key, all: all, weeks: {} };
-    return view.trendCache;
+    var cache = view.trendCache = { key: key, all: all, weeks: {} };
+    var wants = keys.filter(function (k) { return TREND_WEEKLY[k]; });
+    if (wants.length) all.forEach(function (row, i) {
+      wants.forEach(function (k) { row.t[k] = null; });
+      if (row.weekday === 5 && keys.indexOf('candles') >= 0) row.t.candles = shabbatOf(cache, loc, row).candles;
+      if (row.weekday === 6 && keys.indexOf('shabbat_ends') >= 0) row.t.shabbat_ends = shabbatOf(cache, loc, i ? all[i - 1] : { ymd: E.addDays(row.ymd, -1) }).ends;
+    });
+    return cache;
   }
   // A Friday's candle lighting and the end of that Shabbat, read off the same day lists the Today page shows.
   function shabbatOf(cache, loc, row) {
@@ -1912,7 +1925,13 @@
     if (todayAt >= 0 && todayAt < n) svg.appendChild(sv('line', { class: 'now', x1: f(X(todayAt)), x2: f(X(todayAt)), y1: T, y2: T + PH }));
     cols.forEach(function (key) {
       var d = '';
-      runs(function (i) { return vals[key][i] !== null; }).forEach(function (run) {
+      var spots = TREND_WEEKLY[key] ? [] : runs(function (i) { return vals[key][i] !== null; });
+      if (TREND_WEEKLY[key]) for (var w = 0, run = null; w < n; w++) {
+        if (vals[key][w] === null) continue;
+        if (run && win[run[run.length - 1]].offset === win[w].offset) run.push(w);
+        else { run = [w]; spots.push(run); }
+      }
+      spots.forEach(function (run) {
         if (run.length === 1) d += 'M' + f(X(run[0]) - 0.4) + ' ' + f(Y(vals[key][run[0]])) + 'h0.8';
         else run.forEach(function (i, k) { d += (k ? 'L' : 'M') + f(X(i)) + ' ' + f(Y(vals[key][i])); });
       });
@@ -2040,7 +2059,7 @@
       })));
     host.appendChild(h('div', { class: 'tr-tools' },
       todayButton,
-      h('button', { class: 'chip-btn', type: 'button', id: 'tr-columns', text: 'Columns', onclick: openColumns })));
+      h('button', { class: 'chip-btn', type: 'button', id: 'tr-columns', text: 'Zmanim', 'aria-label': 'Choose which zmanim to show', onclick: openColumns })));
 
     // the chart, its slider and the day it points at
     var win = all.slice(from, to + 1);
@@ -2075,6 +2094,8 @@
     // on a line of its own. Only their text changes as the slider moves, so nothing under them shifts. (In the year view
     // candle lighting and Shabbat ends are always there, with a dash on days that are not Fridays; a row that came and
     // went with each Friday made everything below it jump once a week of sliding.)
+    // the year table's own Candles / Ends column, unless one of those two was picked as a column of its own
+    var builtIn = weekly && cols.indexOf('candles') < 0 && cols.indexOf('shabbat_ends') < 0;
     var readDate = h('b'), readSub = h('span'), readName = weekly ? h('p', { class: 'tr-shabbat' }) : null, readCells = {}, readList = h('dl');
     // A name stays on one line whatever the value beside it: when both do not fit, the Hebrew in brackets drops out
     // (it wraps to a second line that is not shown), and only then is the English name shortened.
@@ -2083,8 +2104,8 @@
       readCells[id] = h('dd');
       readList.appendChild(h('div', null, h('dt', null, key ? trendSwatch(key) : null, label), readCells[id]));
     }
-    if (weekly) { readLine('candles', 'Candle lighting'); readLine('ends', 'Shabbat ends'); }
-    cols.forEach(function (key) { readLine(key, ZMANIM[key].title, key); });
+    if (builtIn) { readLine('candles', 'Candle lighting'); readLine('ends', 'Shabbat ends'); }
+    cols.forEach(function (key) { readLine(key, trendTitle(key), key); });
     readLine('length', 'Day length');
     readout.appendChild(h('div', { class: 'tr-read-head' }, readDate, readSub));
     readout.appendChild(readList);
@@ -2115,8 +2136,10 @@
       readSub.textContent = info.text + (selected === todayIndex ? ' · Today' : '');
       if (weekly) {
         var shabbat = row.weekday === 5 ? shabbatOf(data, loc, row) : null;
-        fill(readCells.candles, shabbat ? timeNode(shabbat.candles, loc.tz) : '—');
-        fill(readCells.ends, shabbat ? timeNode(shabbat.ends, loc.tz) : '—');
+        if (builtIn) {
+          fill(readCells.candles, shabbat ? timeNode(shabbat.candles, loc.tz) : '—');
+          fill(readCells.ends, shabbat ? timeNode(shabbat.ends, loc.tz) : '—');
+        }
         readName.textContent = (shabbat && shabbat.names) || '\u00a0';
       }
       cols.forEach(function (key) {
@@ -2172,8 +2195,8 @@
 
     // The table, in LunaSolCal's layout. A week or a month: a row a day, under a heading for each month it touches.
     // The year: one row for each Friday, with a slim line at each new month.
-    var count = cols.length + (weekly ? 1 : 0);
-    var head = '<th scope="col">' + (weekly ? 'Candles<small>Ends</small></th><th scope="col">' : '') +
+    var count = cols.length + (builtIn ? 1 : 0);
+    var head = '<th scope="col">' + (builtIn ? 'Candles<small>Ends</small></th><th scope="col">' : '') +
       cols.map(function (k) { return TREND_COLS[k][0] + '<small>' + (TREND_COLS[k][1] || '&nbsp;') + '</small>'; }).join('</th><th scope="col">') + '</th>' +
       (prefs.length ? '<th scope="col" class="c-len">Length<small>' + (weekly ? 'in a week' : 'Change') + '</small></th>' : '');
     var colgroup = '<colgroup><col class="c-date">' + new Array(count + 1).join('<col>') + (prefs.length ? '<col class="c-len">' : '') + '</colgroup>';
@@ -2211,10 +2234,12 @@
         var change = changeOf(i);
         html += '<tr data-i="' + i + '" class="' + (i === todayIndex ? 'is-today ' : '') + (row.weekday === 6 ? 'is-shabbat ' : '') + (i === selected ? 'is-sel' : '') + '"' + (i === todayIndex ? ' aria-current="date"' : '') + '>' +
           '<th scope="row"><button type="button" class="tr-day" aria-label="' + fullDate(row.ymd) + '"><b>' + row.ymd.d + '</b><small>' + (weekly ? MONTHS[row.ymd.m - 1].slice(0, 3) : SHORT_DAYS[row.weekday]) + '</small></button></th>';
-        if (weekly) { var sh = shabbatOf(data, loc, row); html += '<td>' + cellTime(sh.candles) + '<small>' + longer('under', E.formatTime(sh.ends, loc.tz, format).clock) + '</small></td>'; }
+        if (builtIn) { var sh = shabbatOf(data, loc, row); html += '<td>' + cellTime(sh.candles) + '<small>' + longer('under', E.formatTime(sh.ends, loc.tz, format).clock) + '</small></td>'; }
         for (var c = 0; c < cols.length; c++) {
           var key = cols[c], under = key === 'sunrise' ? degrees(row.azimuthRise) : key === 'sunset' ? degrees(row.azimuthSet) : key === 'midday' ? degrees(row.altitude) : '';
-          html += '<td>' + cellTime(row.t[key]) + '<small>' + longer('under', under) + '</small></td>';
+          // a Friday row of the year table holds the end of that Shabbat, which falls on the next day
+          var cellAt = weekly && key === 'shabbat_ends' ? (all[i + 1] ? all[i + 1].t.shabbat_ends : null) : row.t[key];
+          html += '<td>' + cellTime(cellAt) + '<small>' + longer('under', under) + '</small></td>';
         }
         if (prefs.length) {
           html += '<td class="c-len"><b>' + longer('length', row.length === null ? '—' : lengthText(row.length)) + '</b><small' + (change !== null && change > 0 ? ' class="up"' : '') + '>' + longer('change', change === null ? '' : changeText(change)) + '</small></td>';
@@ -2227,7 +2252,7 @@
     // One made-up row holding the widest date, time and length of the whole year, and the column headings: the
     // type is sized by it, so it stays the same size from one week or month to the next.
     function probeHTML(seconds) {
-      var wide = { clock: '', suffix: '', under: '', length: '', change: '' }, headings = weekly ? ['Candles', 'Ends'] : [];
+      var wide = { clock: '', suffix: '', under: '', length: '', change: '' }, headings = builtIn ? ['Candles', 'Ends'] : [];
       tableHTML(seconds, from, to, wide);
       cols.forEach(function (k) { headings.push(TREND_COLS[k][0]); if (TREND_COLS[k][1]) headings.push(TREND_COLS[k][1]); });
       return '<table class="tr-table tr-probe"><tbody><tr><th><button type="button" class="tr-day" tabindex="-1"><b>28</b><small>' + (weekly ? 'Dec' : 'Shabbat') + '</small></button><i>2028</i></th>' +
@@ -2311,13 +2336,19 @@
         return hour * 60 + (+bits[1]) + (bits[2] ? +bits[2] / 60 : 0);
       }
       cols.forEach(function (key) {
-        if (first.t[key] === null || last.t[key] === null) return;
-        var moved = shownMinutes(last.t[key]) - shownMinutes(first.t[key]);
+        var x = a, y = b;
+        if (TREND_WEEKLY[key]) {   // once a week: from its first day in the stretch to its last
+          while (x <= b && all[x].t[key] === null) x++;
+          while (y >= a && all[y].t[key] === null) y--;
+          if (y <= x) return;
+        }
+        if (all[x].t[key] === null || all[y].t[key] === null) return;
+        var moved = shownMinutes(all[y].t[key]) - shownMinutes(all[x].t[key]);
         if (moved > 720) moved -= 1440; else if (moved < -720) moved += 1440;
         var gap = Math.abs(moved), whole = Math.floor(gap + 1e-6), secs = Math.round((gap - whole) * 60);
         if (secs === 60) { whole++; secs = 0; }
         var amount = seconds ? (whole ? whole + 'm ' + two(secs) + 's' : secs + 's') : whole + ' min';
-        parts.push([trendName(key).toLowerCase() + ' ', gap < 1 / 120 ? 'unchanged' : amount + (moved > 0 ? ' later' : ' earlier')]);
+        parts.push([trendName(key).toLowerCase().replace(/^shabbat/, 'Shabbat') + ' ', gap < 1 / 120 ? 'unchanged' : amount + (moved > 0 ? ' later' : ' earlier')]);
       });
       if (first.length !== null && last.length !== null) {
         var grown = Math.round((last.length - first.length) / 1000);
@@ -2348,12 +2379,12 @@
 
     // which times make the columns (and the lines of the chart)
     function openColumns() {
-      openSheet('Columns', function (body) {
-        body.appendChild(h('p', { text: 'Choose up to ' + TREND_MAX + ' times. They are the columns of the table and the lines of the chart, worked out by the same settings as the rest of the app.' }));
-        E.TREND_KEYS.forEach(function (key) {
+      openSheet('Zmanim to show', function (body) {
+        body.appendChild(h('p', { text: 'Choose up to ' + TREND_MAX + ' zmanim. Each one is drawn as a line on the chart and shown as a column in the table, worked out by the same settings as the rest of the app.' }));
+        TREND_ALL.forEach(function (key) {
           var on = prefs.cols.indexOf(key) >= 0;
-          var field = switchField(h('span', null, titleNodes(ZMANIM[key].title)), 'tr-col-' + key, on, function (checked) {
-            prefs.cols = E.TREND_KEYS.filter(function (k) { return k === key ? checked : prefs.cols.indexOf(k) >= 0; });
+          var field = switchField(h('span', null, titleNodes(trendTitle(key))), 'tr-col-' + key, on, function (checked) {
+            prefs.cols = TREND_ALL.filter(function (k) { return k === key ? checked : prefs.cols.indexOf(k) >= 0; });
             saveTrendPrefs(); renderTrends(); if (sheetRefresh) sheetRefresh();
           });
           var input = field.querySelector('input');
