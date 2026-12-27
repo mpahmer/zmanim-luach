@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('b1649814db');
+})('3d6cbad9ec');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
@@ -258,9 +258,10 @@
     var dawn = computeDawn(cal, loc, settings);
     addZman('dawn', dawn, 0);
 
-    var tallisOnly = dayOfWeek === SATURDAY || [JC.PESACH, JC.CHOL_HAMOED_PESACH, JC.SHAVUOS, JC.ROSH_HASHANA,
-      JC.YOM_KIPPUR, JC.SUCCOS, JC.CHOL_HAMOED_SUCCOS, JC.HOSHANA_RABBA, JC.SHEMINI_ATZERES, JC.SIMCHAS_TORAH,
-      JC.TISHA_BEAV].indexOf(holidayToday) >= 0;
+    var cholHamoed = [JC.CHOL_HAMOED_PESACH, JC.CHOL_HAMOED_SUCCOS, JC.HOSHANA_RABBA].indexOf(holidayToday) >= 0;
+    var tallisOnly = dayOfWeek === SATURDAY || (cholHamoed && !settings.tefillin_chol_hamoed) ||
+      [JC.PESACH, JC.SHAVUOS, JC.ROSH_HASHANA, JC.YOM_KIPPUR, JC.SUCCOS, JC.SHEMINI_ATZERES, JC.SIMCHAS_TORAH,
+        JC.TISHA_BEAV].indexOf(holidayToday) >= 0;
     addZman('tallis', compute(cal, loc, 'tallis', settings.tallis), 0, tallisOnly ? ZMANIM.tallis.titleShabbat : null);
 
     var sunrise = compute(cal, loc, 'sunrise', settings.sunrise);

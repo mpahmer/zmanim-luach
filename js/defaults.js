@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('b1649814db');
+})('3d6cbad9ec');
 /* Well-known places with their elevation (GeoNames data, CC BY 4.0), largest first. Used to guess a first place from the phone's time zone.
    Each is [name, region, country, latitude, longitude, time zone, elevation in metres]. */
 window.ZDefaults = [

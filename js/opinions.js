@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('b1649814db');
+})('3d6cbad9ec');
 /*
  * The choices offered for every zman, and the settings the app starts with.
  *
@@ -210,6 +210,7 @@
     seconds: false,                 // show seconds
     past: false,                    // false: times that have passed are greyed out
     parsha: true,
+    tefillin_chol_hamoed: false,    // true: the tallis line names tefillin on Chol HaMoed too
     schedule: 'auto',
     clock: 'auto',
     // Which rows the day lists show (Settings › Zmanim to show). Keys are the groups in SHOWN below.
