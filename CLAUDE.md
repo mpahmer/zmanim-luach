@@ -1,0 +1,65 @@
+# Working on the Zmanim luach
+
+A web app with no build framework and no dependencies to install: plain HTML, CSS and JavaScript, served by GitHub Pages from `main`. **Whatever lands on `main` is live** at https://mpahmer.github.io/zmanim-luach/ and reaches people's phones, so show a change and get a yes before it goes there.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `index.html` | The page: all the styles, the top bar, the tabs, and an empty section for each view |
+| `js/opinions.js` | The choices offered for every zman, and the starting settings |
+| `js/engine.js` | All the calculating. No page code, so it also runs under Node |
+| `js/defaults.js` | Well-known places with their elevation (generated data) |
+| `js/app.js` | Draws every view (Today, Calendar, Any place, Bar mitzvah, Trends, Sky) and the settings sheets |
+| `sky/` | Tonight's sky, the planetarium: a page of its own |
+| `data/` | Place lists for the search. `places-2.csv` is large and is left out of the offline copy on purpose |
+| `vendor/` | The KosherZmanim library, version 0.9.0 |
+| `sw.js` | The offline copy |
+| `tools/build.py` | The release steps below |
+
+## Releasing a change
+
+1. Edit the files.
+2. `python3 tools/build.py stamp`
+3. `python3 tools/build.py check`
+4. Open the app over a local server (`python3 -m http.server`) at phone width, and try the change.
+
+**Why the stamp matters.** Every script is asked for by a name that carries the version (`?v=…`), and each script compares its version with the page's. Without this, a phone could pair a new page with old code for a few minutes after an update, and buttons did nothing. The version is a hash of the app's files, and `stamp` writes it into the seven files that carry it. Never edit it by hand.
+
+A new script or page must also be added to `SHELL` in `sw.js`, or it will be missing offline. If it carries the version, add it to `STAMPED` in `tools/build.py`.
+
+Changing the default of a setting: raise `SETTINGS_VERSION` in `js/app.js` and list the setting under `MOVED_DEFAULTS`, or people with saved settings keep the old default.
+
+After a release, a phone may need the app closed fully and reopened, sometimes again ten minutes later.
+
+## Tonight's sky (`sky/`)
+
+`app.js` draws the map and runs the time controls, the tour and "Point at sky". `tour.js` holds the stops and picks what is up on a given night. `guide.js` holds the entries shown when something is tapped. `astro.js` works out the Sun, Moon and planets. `catalog.js` and `sky-data.js` are the stars and constellations.
+
+The Zmanim app loads it in a frame the first time the Sky button is pressed (`renderSky` in `js/app.js`). It passes the place, the time zone and the 12- or 24-hour choice in the address after `#embed&place=`, and again by `postMessage` when the place changes. `#embed` hides the sky's own place button.
+
+There is also a standalone version in the repository `mpahmer/tonights-sky`. Its six scripts are the same as the ones here; only the page differs (its own fonts, icons and place search). To keep the two alike, make sky changes there, then run:
+
+    python3 tools/build.py sky ../tonights-sky
+
+That copies the scripts, adapts the page and stamps. **It overwrites `sky/`**, so carry over anything that was changed only here first. When releasing the standalone version, raise the number in `CACHE` in its own `sw.js`.
+
+To test a particular moment, add `?at=2026-12-27T20:00:00Z` to the address of `sky/index.html`.
+
+## The copy inside Claude
+
+The "Zmanim luach" page in Claude is a second copy of the app that other people have been invited to. It does not update from this repository. To bring it up to date:
+
+    python3 tools/build.py claude-copy /tmp/claude-copy
+
+Then publish those files to the existing page, not a new one. It differs from the live app in these ways, all handled by the script:
+
+- no install tags, manifest, icons or offline copy
+- KosherZmanim comes from a CDN instead of `vendor/`
+- no version stamps or version check
+
+The app also hides "use my location" where the browser does not allow it, as inside Claude. `<claude-share>` in the top bar only does something there.
+
+## Not checked on a real device
+
+"Point at sky" (compass and tilt) and read-aloud were only tried with simulated input on a computer. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
