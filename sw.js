@@ -1,6 +1,7 @@
 /* Keeps the app usable offline. Each version of the app has its own saved copy, fetched whole when the version arrives. */
-var BUILD = 'a4097fb612', CACHE = 'zmanim-luach-' + BUILD;
-var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv"];
+var BUILD = '4f3b92baed', CACHE = 'zmanim-luach-' + BUILD;
+var SHELL = ["./", "index.html", "js/opinions.js", "js/engine.js", "js/defaults.js", "js/app.js", "vendor/kosher-zmanim.min.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "data/places-meta.json", "data/places-1.csv",
+  "sky/index.html", "sky/sky-data.js", "sky/astro.js", "sky/catalog.js", "sky/tour.js", "sky/guide.js", "sky/app.js"];
 self.addEventListener('install', function (event) {
   // Each file is asked for by a name that carries the version, so no server along the way can hand back an older one.
   event.waitUntil(caches.open(CACHE).then(function (cache) {

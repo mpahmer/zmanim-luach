@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Zmanim luach</title>
-<meta name="claude:search" content="A Jewish prayer-times app, like a pocket luach. It shows today's zmanim (halachic times) for a chosen place with the Hebrew date and a countdown to the next one, a monthly Jewish calendar with candle lighting, Shabbat, chag and fast times, and a search that gives the zmanim for any town in the world. Phone-sized pages with three tabs at the bottom, in light or dark. Similar to the Halachic Times app.">
+<meta name="claude:search" content="A Jewish prayer-times app, like a pocket luach. It shows today's zmanim (halachic times) for a chosen place with the Hebrew date and a countdown to the next one, a monthly Jewish calendar with candle lighting, Shabbat, chag and fast times, and a search that gives the zmanim for any town in the world. A Sky button opens a map of the night sky for the same place, with a guided tour of what is up tonight. Phone-sized pages with four tabs at the bottom, in light or dark. Similar to the Halachic Times app.">
 <meta name="theme-color" content="#141B33">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -67,6 +67,9 @@ button{cursor:pointer;touch-action:manipulation}
 .bar-trends.is-icon:hover,.bar-trends.is-icon:active{background:rgba(255,255,255,.1)}
 .bar-trends[aria-current="page"]{background:var(--on-deep);color:var(--deep);box-shadow:none}
 .bar-trends.is-icon[aria-current="page"]{width:40px;height:40px;margin:0 2px}
+/* Tonight's sky is a page of its own (sky/) shown in a frame that fills the space between the bars */
+#view-sky{padding:0;height:100%}
+#view-sky iframe{display:block;width:100%;height:100%;border:0;background:#04060c}
 claude-share{--claude-color:var(--on-deep);--claude-background:transparent;--claude-height:36px}
 </style>
 <header class="bar">
@@ -77,6 +80,9 @@ claude-share{--claude-color:var(--on-deep);--claude-background:transparent;--cla
   </button>
   <a class="bar-trends" id="bar-trends" href="#trends" aria-label="Trends">
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-6 4 3 6-8"/><path d="M14 6h4v4"/><path d="M3 21h18"/></svg><span>Trends</span>
+  </a>
+  <a class="bar-trends" id="bar-sky" href="#sky" aria-label="Tonight's sky">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.2A8 8 0 1 1 9.8 4.5a6.3 6.3 0 0 0 9.7 9.7z"/><path d="M17 3.2v4M15 5.2h4"/></svg><span>Sky</span>
   </a>
   <claude-share></claude-share>
   <button class="bar-icon" id="bar-settings" type="button" aria-label="Settings">
@@ -492,6 +498,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
   <section class="view" id="view-lookup" aria-label="Zmanim for any place" hidden></section>
   <section class="view" id="view-barmitzvah" aria-label="Bar mitzvah date and parsha" hidden></section>
   <section class="view" id="view-trends" aria-label="Trends through the year" hidden></section>
+  <section class="view" id="view-sky" aria-label="Tonight's sky" hidden></section>
 </main>
 
 <style>
@@ -566,12 +573,12 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
   </div>
 </div>
 
-<script>window.ZL_BUILD = "a4097fb612";</script>
+<script>window.ZL_BUILD = "4f3b92baed";</script>
 <script src="vendor/kosher-zmanim.min.js"></script>
-<script src="js/opinions.js?v=a4097fb612"></script>
-<script src="js/engine.js?v=a4097fb612"></script>
-<script src="js/defaults.js?v=a4097fb612"></script>
-<script src="js/app.js?v=a4097fb612"></script>
+<script src="js/opinions.js?v=4f3b92baed"></script>
+<script src="js/engine.js?v=4f3b92baed"></script>
+<script src="js/defaults.js?v=4f3b92baed"></script>
+<script src="js/app.js?v=4f3b92baed"></script>
 <script>
 // Everything loaded as one version: forget any retries, and drop the retry mark from the address.
 try {

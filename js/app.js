@@ -9,9 +9,10 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('a4097fb612');
+})('4f3b92baed');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
+ * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
  * All the calculating is in engine.js; this file only decides what to show.
  */
 (function () {
@@ -2399,27 +2400,51 @@
     }
   }
 
-  // The Trends button in the top bar shows its word when there is room, and only its icon when the word
-  // would push the place name or the line under it onto another line.
+  // ---------- Tonight's sky ----------
+
+  // The planetarium is a page of its own, sky/index.html, loaded into a frame the first time the Sky button
+  // is pressed. It is handed this app's place in its address (after the #, which never leaves the phone)
+  // and again by message whenever the place changes.
+  var skyFrame = null, skySent = '';
+  function skyPlace() { return { name: state.home.name, lat: state.home.lat, lon: state.home.lon, tz: state.home.tz, h12: E.uses12Hours(state.settings) }; }
+  function tellSky(always) {
+    var key = JSON.stringify(skyPlace());
+    if (!skyFrame || !skyFrame.contentWindow || (!always && key === skySent)) return;
+    skySent = key;
+    skyFrame.contentWindow.postMessage({ zl: 'place', place: skyPlace() }, '*');
+  }
+  function renderSky() {
+    if (skyFrame) { tellSky(false); return; }
+    skySent = JSON.stringify(skyPlace());
+    skyFrame = h('iframe', { title: 'Tonight’s sky', allow: 'accelerometer; gyroscope; magnetometer; screen-wake-lock',
+      src: 'sky/index.html?embed=1&v=' + (window.ZL_BUILD || '') + '#place=' + encodeURIComponent(skySent) });
+    $('view-sky').appendChild(skyFrame);
+  }
+  window.addEventListener('message', function (ev) {
+    if (skyFrame && ev.source === skyFrame.contentWindow && ev.data && ev.data.zl === 'sky-ready') tellSky(true);
+  });
+
+  // The Trends and Sky buttons in the top bar show their words when there is room. When the words would push
+  // the place name or the line under it onto another line, Sky drops to its icon first, then Trends.
   var barFit = '';
   function fitBar() {
-    var button = $('bar-trends'), text = document.querySelector('.bar-place-text'), bar = document.querySelector('.bar'), share = document.querySelector('claude-share');
-    if (!button || !text || !bar) return;
+    var buttons = [$('bar-sky'), $('bar-trends')].filter(Boolean), text = document.querySelector('.bar-place-text'), bar = document.querySelector('.bar'), share = document.querySelector('claude-share');
+    if (!buttons.length || !text || !bar) return;
     var key = bar.clientWidth + '|' + (share ? share.offsetWidth : 0) + '|' + $('bar-place-name').textContent + '|' + $('bar-place-sub').textContent + '|' + fontsIn;
     if (key === barFit) return;
     barFit = key;
-    button.classList.add('is-icon');
+    buttons.forEach(function (b) { b.classList.add('is-icon'); });
     var plain = text.offsetHeight;
-    button.classList.remove('is-icon');
-    if (text.offsetHeight > plain) button.classList.add('is-icon');
+    buttons.forEach(function (b) { b.classList.remove('is-icon'); });
+    for (var i = 0; i < buttons.length && text.offsetHeight > plain; i++) buttons[i].classList.add('is-icon');
   }
   var fontsIn = 0, trendFit = null;
   function refit() { fitBar(); if (view.tab === 'trends' && trendFit) trendFit(); }
 
   function render() {
     live = null;
-    ['today', 'calendar', 'lookup', 'barmitzvah', 'trends'].forEach(function (tab) {
-      var link = $(tab === 'trends' ? 'bar-trends' : 'tab-' + tab), page = $('view-' + tab);
+    ['today', 'calendar', 'lookup', 'barmitzvah', 'trends', 'sky'].forEach(function (tab) {
+      var link = $(tab === 'trends' || tab === 'sky' ? 'bar-' + tab : 'tab-' + tab), page = $('view-' + tab);
       if (!link || !page) return;   // a page saved before this tab existed
       page.hidden = tab !== view.tab;
       if (tab === view.tab) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
@@ -2432,14 +2457,15 @@
     else if (view.tab === 'calendar') renderCalendar();
     else if (view.tab === 'barmitzvah') renderBarMitzvah();
     else if (view.tab === 'trends') renderTrends();
+    else if (view.tab === 'sky') renderSky();
     else renderLookup();
   }
 
   function route() {
     var name = (location.hash || '').replace('#', '');
-    var tab = name === 'calendar' || name === 'lookup' || name === 'barmitzvah' || (name === 'trends' && $('view-trends') && $('bar-trends')) ? name : 'today';
+    var tab = name === 'calendar' || name === 'lookup' || name === 'barmitzvah' || (name === 'trends' && $('view-trends') && $('bar-trends')) || (name === 'sky' && $('view-sky') && $('bar-sky')) ? name : 'today';
     if (tab !== view.tab) $('main').scrollTop = 0;
-    if (tab !== 'trends') view.back = tab;
+    if (tab !== 'trends' && tab !== 'sky') view.back = tab;
     view.tab = tab;
     render();
   }
@@ -2555,11 +2581,13 @@
     }
     $('bar-place').addEventListener('click', function () { openPlaces(false); });
     $('bar-settings').addEventListener('click', function () { openSettings(null); });
-    // Trends opens from the top bar; pressing it again goes back to the page it was opened from.
-    if ($('bar-trends')) $('bar-trends').addEventListener('click', function (ev) {
-      if (view.tab !== 'trends') return;
-      ev.preventDefault();
-      location.hash = view.back || 'today';
+    // Trends and Sky open from the top bar; pressing one again goes back to the page it was opened from.
+    ['trends', 'sky'].forEach(function (page) {
+      if ($('bar-' + page)) $('bar-' + page).addEventListener('click', function (ev) {
+        if (view.tab !== page) return;
+        ev.preventDefault();
+        location.hash = view.back || 'today';
+      });
     });
     window.addEventListener('resize', refit);
     if (document.fonts) {
