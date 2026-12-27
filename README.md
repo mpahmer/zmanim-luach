@@ -10,4 +10,4 @@ The **Sky** button in the top bar opens a map of the night sky for the same plac
 
 Everything is calculated on the phone. Settings and saved places stay on the phone.
 
-Calculations by [KosherZmanim](https://github.com/BehindTheMath/KosherZmanim) (LGPL-3.0), the JavaScript edition of KosherJava. Rows and choices follow the Halachic Times app by Moshe Waisberg (Apache License 2.0). Places and time zones from GeoNames (CC BY 4.0). See NOTICE.txt. Star and constellation data in `sky/`: d3-celestial by Olaf Frohn (BSD-3-Clause), from the Hipparcos catalogue.
+Calculations by [KosherZmanim](https://github.com/BehindTheMath/KosherZmanim) (LGPL-3.0), the JavaScript edition of KosherJava. Rows and choices follow the Halachic Times app by Moshe Waisberg (Apache License 2.0). Places and time zones from GeoNames (CC BY 4.0). Star and constellation data in `sky/`: d3-celestial by Olaf Frohn (BSD-3-Clause), from the Hipparcos catalogue. See NOTICE.txt.

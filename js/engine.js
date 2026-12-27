@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('2ef4301e74');
+})('14c6c16f0b');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
@@ -45,8 +45,6 @@
 
   var MINUTE = 60000, HOUR = 3600000;
   var SATURDAY = 7, FRIDAY = 6;
-  var SHABBATH = 100;            // stands in the holiday slot on an ordinary Shabbat
-  var NO_HOLIDAY = -1;
 
   var FESTIVALS = [JC.PESACH, JC.SHAVUOS, JC.ROSH_HASHANA, JC.SUCCOS, JC.SHEMINI_ATZERES, JC.SIMCHAS_TORAH];
   var MINOR_FASTS = [JC.SEVENTEEN_OF_TAMMUZ, JC.FAST_OF_GEDALYAH, JC.TENTH_OF_TEVES, JC.FAST_OF_ESTHER];
@@ -88,56 +86,13 @@
 
   // ---------- the calendar for a place and day ----------
 
-  // KosherZmanim's calendar plus the two things the app's own fork of KosherJava adds:
-  // a choice of seasonal hour for the "זמניות minutes" times, and Baal haTanya's midday.
-  class HTCalendar extends KZ.ComplexZmanimCalendar {
-    constructor(geo) {
-      super(geo);
-      this.hourType = 'GRA';
-    }
-    getShaahZmanisOfType() {
-      switch (this.hourType) {
-        case 'AT': {
-          // Ateret Torah's own hour is built on the GRA "72 זמניות minutes" dawn.
-          var previous = this.hourType;
-          this.hourType = 'GRA';
-          var result = this.getShaahZmanisAteretTorah();
-          this.hourType = previous;
-          return result;
-        }
-        case 'baal_hatanya': return this.getShaahZmanisBaalHatanya();
-        case '16.1': return this.getShaahZmanis16Point1Degrees();
-        case '18': return this.getShaahZmanis18Degrees();
-        case '19.8': return this.getShaahZmanis19Point8Degrees();
-        case '26': return this.getShaahZmanis26Degrees();
-        case '60': return this.getShaahZmanis60Minutes();
-        case '72': case '72_zmanis': case 'MGA': return this.getShaahZmanis72Minutes();
-        case '90': case '90_zmanis': return this.getShaahZmanis90Minutes();
-        case '96': case '96_zmanis': return this.getShaahZmanis96Minutes();
-        case '120': case '120_zmanis': return this.getShaahZmanis120Minutes();
-        default: return this.getShaahZmanisGra();
-      }
-    }
-    getZmanisBasedOffset(hours) {
-      var shaahZmanis = this.getShaahZmanisOfType();
-      if (shaahZmanis === KZ.Long_MIN_VALUE || !isFinite(shaahZmanis) || hours === 0) return null;
-      return hours > 0
-        ? KZ.ComplexZmanimCalendar.getTimeOffset(this.getElevationAdjustedSunset(), shaahZmanis * hours)
-        : KZ.ComplexZmanimCalendar.getTimeOffset(this.getElevationAdjustedSunrise(), shaahZmanis * hours);
-    }
-    getChatzosBaalHatanya() {
-      return this.getSunTransit(this.getSunriseBaalHatanya(), this.getSunsetBaalHatanya());
-    }
-  }
-
   function elevationOf(loc) { return isTime(loc.elev) && loc.elev > 0 ? loc.elev : 0; }
 
   function makeCal(loc, ymd, settings) {
     var geo = new KZ.GeoLocation(loc.name || '', loc.lat, loc.lon, elevationOf(loc), loc.tz);
-    var cal = new HTCalendar(geo);
+    var cal = new KZ.ComplexZmanimCalendar(geo);
     cal.setDate(toDT(ymd, loc.tz));
     cal.setUseElevation(settings.sunrise !== 'sea');
-    cal.hourType = settings.hour || 'GRA';
     cal.ymd = ymd;
     return cal;
   }
@@ -165,11 +120,11 @@
   }
 
   // Returns {time, summary, value} for one zman under one opinion. `ctx` carries the
-  // already computed midday and nightfall that the midnight opinions lean on.
+  // already computed midday, which earliest mincha is counted from.
   function compute(cal, loc, key, value, ctx) {
     var c = choiceOf(key, value), method = c[2], time, summary = c[1], label = null;
     if (method === '@sunrise') {
-      if (c[0] === 'baal_hatanya' || c[0] === 'sea') time = ms(cal.getSeaLevelSunrise());
+      if (c[0] === 'sea') time = ms(cal.getSeaLevelSunrise());
       else {
         // An elevation choice applies the place's elevation to this line whatever the other settings say.
         // (KosherZmanim's getSunrise always uses the elevation; getSeaLevelSunrise never does.)
@@ -177,7 +132,7 @@
         if (c[0] === 'elevation') summary = elevationNote(loc);
       }
     } else if (method === '@sunset') {
-      if (c[0] === 'baal_hatanya' || c[0] === 'sea') time = ms(cal.getSeaLevelSunset());
+      if (c[0] === 'sea') time = ms(cal.getSeaLevelSunset());
       else {
         time = ms(elevationOf(loc) > 0 ? cal.getSunset() : cal.getSeaLevelSunset());
         if (c[0] === 'elevation') summary = elevationNote(loc);
@@ -209,12 +164,6 @@
       // The moment the sun's centre is this many degrees below a flat horizon after sunset
       // (no refraction and no elevation, as with every degree-based zman).
       time = ms(cal.getSunsetOffsetByDegrees(90 + parseFloat(c[0])));
-    } else if (method === '@chatzosBaalHatanya') {
-      time = ms(cal.getChatzosBaalHatanya());
-    } else if (method === '@midnight') {
-      if (c[0] === '12') time = ctx && isTime(ctx.midday) ? ctx.midday + 12 * HOUR : null;
-      else if (c[0] === '6') time = ctx && isTime(ctx.nightfall) ? ctx.nightfall + 6 * HOUR : null;
-      else time = ms(cal.getSolarMidnight());
     } else if (ZMANIM[key].duration) {
       var len = cal[method]();
       time = (len === KZ.Long_MIN_VALUE || !isFinite(len)) ? null : len;
@@ -226,6 +175,15 @@
     if (key === 'midday' && isTime(time)) time = intoDay(time, cal.ymd, loc.tz);
     return { time: time, summary: summary, value: c[0], label: label };
   }
+  // Dawn by the chosen opinion. In a far-northern summer (London in June) the sun never gets that far below the
+  // horizon; dawn is then counted in minutes before sunrise, as the Halachic Times app does, and the line says so.
+  function computeDawn(cal, loc, settings) {
+    var dawn = compute(cal, loc, 'dawn', settings.dawn);
+    if (isTime(dawn.time)) return dawn;
+    var counted = compute(cal, loc, 'dawn', '120_zmanis');
+    counted.summary = 'The sun stays above ' + choiceOf('dawn', settings.dawn)[0] + '° all night: 120 זמניות minutes before sunrise';
+    return counted;
+  }
   function intoDay(time, ymd, zone) {
     var bounds = dayBounds(ymd, zone);
     while (time < bounds[0]) time += 24 * HOUR;
@@ -236,23 +194,14 @@
   // ---------- candles ----------
 
   var CANDLES = { NONE: 0, SHABBATH: 2, FESTIVAL: 2, YOM_KIPPUR: 1 };
-  var WHEN = { BEFORE_SUNSET: 0, AT_SUNSET: 1, AT_NIGHT: 3, MOTZE_SHABBATH: 4 };
+  var WHEN = { BEFORE_SUNSET: 0, AT_NIGHT: 1, MOTZE_SHABBATH: 2 };
 
   function calculateCandles(jToday, jTomorrow, settings) {
     var dayOfWeek = jToday.getDayOfWeek();
     var holidayToday = jToday.getYomTovIndex();
     var holidayTomorrow = jTomorrow.getYomTovIndex();
-    var countToday = CANDLES.NONE, countTomorrow = CANDLES.NONE;
+    var countTomorrow = CANDLES.NONE;
     var when = WHEN.BEFORE_SUNSET;
-
-    if (isFestival(holidayToday)) countToday = CANDLES.FESTIVAL;
-    else if (holidayToday === JC.YOM_KIPPUR) countToday = CANDLES.YOM_KIPPUR;
-    else if (holidayToday === JC.CHANUKAH) countToday = jToday.getDayOfChanukah();
-    else if (jToday.isRoshChodesh()) holidayToday = JC.ROSH_CHODESH;
-    else if (dayOfWeek === SATURDAY) {
-      if (holidayToday === NO_HOLIDAY) holidayToday = SHABBATH;
-      countToday = CANDLES.SHABBATH;
-    }
 
     if (isFestival(holidayTomorrow)) countTomorrow = CANDLES.FESTIVAL;
     else if (holidayTomorrow === JC.YOM_KIPPUR) countTomorrow = CANDLES.YOM_KIPPUR;
@@ -262,7 +211,6 @@
         when = WHEN.AT_NIGHT; // weekday Chanukah candles are lit at nightfall
       }
     } else if (dayOfWeek === FRIDAY) {
-      if (holidayTomorrow < 0) holidayTomorrow = SHABBATH;
       countTomorrow = CANDLES.SHABBATH;
     }
 
@@ -271,14 +219,10 @@
     else if (isFestival(holidayToday)) when = WHEN.MOTZE_SHABBATH;
 
     return {
-      holidayToday: holidayToday, countToday: countToday,
-      holidayTomorrow: holidayTomorrow, countTomorrow: countTomorrow,
-      when: when, offset: Number(settings.candles) || 0,
-      omerToday: jToday.getDayOfOmer(), omerTomorrow: jTomorrow.getDayOfOmer()
+      holidayToday: holidayToday, holidayTomorrow: holidayTomorrow, countTomorrow: countTomorrow,
+      when: when, offset: Number(settings.candles) || 0
     };
   }
-
-  // ---------- helpers for the "ends" rows ----------
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
@@ -287,7 +231,6 @@
   function computeDay(loc, ymd, settings) {
     var inIsrael = scheduleFor(loc, settings);
     var cal = makeCal(loc, ymd, settings);
-    var calYesterday = makeCal(loc, addDays(ymd, -1), settings);
     var jToday = makeJewish(ymd, inIsrael), jTomorrow = makeJewish(addDays(ymd, 1), inIsrael);
     var dayOfWeek = jToday.getDayOfWeek();
     var dayOfMonth = jToday.getJewishDayOfMonth();
@@ -312,11 +255,10 @@
       if (isTime(h.time)) hour = { title: ZMANIM.hour.title, summary: h.summary, length: h.time };
     }
 
-    var dawn = compute(cal, loc, 'dawn', settings.dawn);
-    if (!isTime(dawn.time)) dawn = compute(cal, loc, 'dawn', '120_zmanis');
+    var dawn = computeDawn(cal, loc, settings);
     addZman('dawn', dawn, 0);
 
-    var tallisOnly = dayOfWeek === SATURDAY || [SHABBATH, JC.PESACH, JC.CHOL_HAMOED_PESACH, JC.SHAVUOS, JC.ROSH_HASHANA,
+    var tallisOnly = dayOfWeek === SATURDAY || [JC.PESACH, JC.CHOL_HAMOED_PESACH, JC.SHAVUOS, JC.ROSH_HASHANA,
       JC.YOM_KIPPUR, JC.SUCCOS, JC.CHOL_HAMOED_SUCCOS, JC.HOSHANA_RABBA, JC.SHEMINI_ATZERES, JC.SIMCHAS_TORAH,
       JC.TISHA_BEAV].indexOf(holidayToday) >= 0;
     addZman('tallis', compute(cal, loc, 'tallis', settings.tallis), 0, tallisOnly ? ZMANIM.tallis.titleShabbat : null);
@@ -329,22 +271,16 @@
 
     var midday = compute(cal, loc, 'midday', settings.midday);
     addZman('midday', midday, 0);
-    var middayYesterday = compute(calYesterday, loc, 'midday', settings.midday).time;
 
-    addZman('earliest_mincha', compute(cal, loc, 'earliest_mincha', settings.earliest_mincha, { ymd: ymd, midday: midday.time }), 0);
+    addZman('earliest_mincha', compute(cal, loc, 'earliest_mincha', settings.earliest_mincha, { midday: midday.time }), 0);
     addZman('mincha', compute(cal, loc, 'mincha', settings.mincha), 0);
     addZman('plug_hamincha', compute(cal, loc, 'plug_hamincha', settings.plug_hamincha), 0);
 
     var sunset = compute(cal, loc, 'sunset', settings.sunset);
     addZman('sunset', sunset, 0);
 
-
     var nightfall = compute(cal, loc, 'nightfall', settings.nightfall);
     addZman('nightfall', nightfall, 1);
-    var nightfallYesterday = compute(calYesterday, loc, 'nightfall', settings.nightfall).time;
-
-    var ctx = { midday: midday.time, nightfall: nightfall.time, ymd: ymd };
-    var base = { sunset: sunset, nightfall: nightfall, ctx: ctx };
 
     // Is tomorrow also a day on which work is forbidden? Then nothing "ends" tonight.
     var tomorrowHoly = jTomorrow.getDayOfWeek() === SATURDAY || isFestival(jTomorrow.getYomTovIndex()) ||
@@ -371,9 +307,6 @@
         var beforeText = plural(candles.offset, 'minute', 'minutes') + ' before sunset';
         add('candles', TITLES.candles, chanukah ? beforeText + ' · ' + chanukahText + ' first' : beforeText,
           sunset.time - candles.offset * MINUTE, 0, { kind: 'holy', setting: 'candles' });
-      } else if (candles.when === WHEN.AT_SUNSET && isTime(sunset.time)) {
-        add('candles', chanukah ? TITLES.chanukah : TITLES.candles, chanukah ? chanukahText + ' · at sunset' : sunset.summary,
-          sunset.time - 1, 0, { kind: 'holy', setting: 'candles' });
       } else if (candles.when === WHEN.AT_NIGHT && isTime(nightfall.time)) {
         add('candles', chanukah ? TITLES.chanukah : TITLES.candles, chanukah ? chanukahText + ' · at nightfall' : nightfall.summary,
           nightfall.time + 1, 1, { kind: 'holy', setting: 'nightfall' });
@@ -386,8 +319,9 @@
     }
 
     // Midnight: the one that falls on this civil day.
-    var midnightTonight = compute(cal, loc, 'midnight', settings.midnight, ctx);
-    var midnightLast = compute(calYesterday, loc, 'midnight', settings.midnight, { midday: middayYesterday, nightfall: nightfallYesterday });
+    var calYesterday = makeCal(loc, addDays(ymd, -1), settings);
+    var midnightTonight = compute(cal, loc, 'midnight', settings.midnight);
+    var midnightLast = compute(calYesterday, loc, 'midnight', settings.midnight);
     if (isTime(midnightLast.time) && isTime(sunset.time) && midnightLast.time < sunset.time && sameYMD(civilOf(midnightLast.time, loc.tz), ymd)) {
       addZman('midnight', midnightLast, 0);
     } else {
@@ -400,7 +334,7 @@
       addZman('eat_chametz', compute(cal, loc, 'eat_chametz', settings.eat_chametz), 0);
       items[items.length - 1].kind = 'chametz';
     } else if (MINOR_FASTS.indexOf(holidayToday) >= 0) {
-      add('fast_begins', TITLES.fast_begins, 'At dawn · ' + dawn.summary, dawn.time + 1, 0, { kind: 'fast', setting: 'dawn' });
+      add('fast_begins', TITLES.fast_begins, 'At dawn · ' + dawn.summary, isTime(dawn.time) ? dawn.time + 1 : null, 0, { kind: 'fast', setting: 'dawn' });
       fastEnds = true;
     } else if (holidayToday === JC.TISHA_BEAV) {
       fastEnds = true;
@@ -437,7 +371,10 @@
           minute: molad.getMoladMinutes(), second: whole, millisecond: Math.floor(1000 * (seconds - whole)) }, loc.tz).toMillis();
         add('molad', TITLES.molad, 'Average new moon', moladTime, isTime(sunset.time) && sunset.time < moladTime, { kind: 'moon' });
       }
-    } else if (dayOfMonth >= 2 && dayOfMonth <= 8) {
+    }
+    // Three days after the molad usually falls on the 2nd to the 5th, but west of Jerusalem it can come during the 1st
+    // (or the 30th before it), and the seven-day opinion can reach the 9th.
+    if (dayOfMonth <= 9 || dayOfMonth === 30) {
       var earliest = compute(cal, loc, 'levana_earliest', settings.levana_earliest);
       if (isTime(earliest.time) && sameYMD(civilOf(earliest.time, loc.tz), ymd)) {
         addZman('levana_earliest', earliest, isTime(sunset.time) && sunset.time < earliest.time);
@@ -477,11 +414,7 @@
   // Every opinion for one zman on one day, for the "all opinions" list.
   function allOpinions(loc, ymd, settings, key) {
     var cal = makeCal(loc, ymd, settings);
-    var ctx = {
-      midday: compute(cal, loc, 'midday', settings.midday).time,
-      nightfall: compute(cal, loc, 'nightfall', settings.nightfall).time,
-      ymd: ymd
-    };
+    var ctx = { midday: compute(cal, loc, 'midday', settings.midday).time };
     return ZMANIM[key].choices.filter(function (c) { return c[3] !== 'hidden'; }).map(function (c) {
       var r = compute(cal, loc, key, c[0], ctx);
       return { value: c[0], label: r.label || r.summary, time: r.time, duration: !!ZMANIM[key].duration };
@@ -672,9 +605,8 @@
         sunset: compute(cal, loc, 'sunset', settings.sunset).time
       };
       for (var k = 0; k < extra.length; k++) {
-        var key = extra[k], found = compute(cal, loc, key, settings[key], { ymd: ymd, midday: t.midday });
-        if (key === 'dawn' && !isTime(found.time)) found = compute(cal, loc, 'dawn', '120_zmanis');
-        t[key] = found.time;
+        var key = extra[k];
+        t[key] = (key === 'dawn' ? computeDawn(cal, loc, settings) : compute(cal, loc, key, settings[key], { midday: t.midday })).time;
       }
       for (var name in t) if (!isTime(t[name])) t[name] = null;
       var up = t.sunrise !== null ? solarPosition(t.sunrise, loc.lat, loc.lon) : null;
@@ -739,11 +671,11 @@
   }
 
   root.ZEngine = {
-    computeDay: computeDay, allOpinions: allOpinions, dayInfo: dayInfo, calculateCandles: calculateCandles,
+    computeDay: computeDay, allOpinions: allOpinions, dayInfo: dayInfo,
     isInIsrael: isInIsrael, scheduleFor: scheduleFor, addDays: addDays, sameYMD: sameYMD, todayAt: todayAt, toDT: toDT,
-    solarAltitude: solarAltitude, solarPosition: solarPosition, trendDays: trendDays, TREND_KEYS: TREND_KEYS, civilOf: civilOf, dayBounds: dayBounds, weekdayOf: weekdayOf, daysInMonth: daysInMonth, isTime: isTime, roundUp: roundUp, formatTime: formatTime, formatLength: formatLength,
-    uses12Hours: uses12Hours, omerText: omerText, barMitzvah: barMitzvah, hebrewNumber: hebrewNumber, monthName: monthName,
-    MINUTE: MINUTE, HOUR: HOUR
+    solarAltitude: solarAltitude, trendDays: trendDays, TREND_KEYS: TREND_KEYS, dayBounds: dayBounds, weekdayOf: weekdayOf,
+    daysInMonth: daysInMonth, isTime: isTime, formatTime: formatTime, formatLength: formatLength, uses12Hours: uses12Hours,
+    omerText: omerText, barMitzvah: barMitzvah, HOUR: HOUR
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.ZEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
