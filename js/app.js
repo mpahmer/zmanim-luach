@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('003791d54b');
+})('f58da8db68');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * All the calculating is in engine.js; this file only decides what to show.
@@ -1982,9 +1982,10 @@
     function chunkAt(i) { for (var c = 0; c < chunks.length; c++) if (i >= chunks[c][0] && i <= chunks[c][1]) return c; return 0; }
     function isFriday(i) { return i >= from && i <= to && all[i].weekday === 5; }
     // in the yearly view only Fridays can be picked: the nearest one
-    function snap(i) {
-      i = Math.max(from, Math.min(to, i));
-      if (!weekly) return i;
+    // the slider goes a day at a time in every view; only for finding the year table's row is a day taken to its Friday
+    function snap(i) { return Math.max(from, Math.min(to, i)); }
+    function fridayOf(i) {
+      i = snap(i);
       for (var d = 0; d < 7; d++) {
         if (isFriday(i + d)) return i + d;
         if (isFriday(i - d)) return i - d;
@@ -1998,8 +1999,8 @@
     var shownIndex = view.trends.shown ? indexOf(view.trends.shown) : todayShown ? todayIndex : from;
     var at = chunkAt(isFinite(shownIndex) ? shownIndex : from);
     function degrees(v) { return v === null || v === undefined ? '' : v.toFixed(1).replace('-', '\u2212') + '°'; }
-    function changeOf(i) {
-      var back = weekly ? 7 : 1;
+    function changeOf(i, daily) {
+      var back = weekly && !daily ? 7 : 1;
       return i - back >= 0 && all[i].length !== null && all[i - back].length !== null ? all[i].length - all[i - back].length : null;
     }
     function rangeText(a, b) {
@@ -2021,15 +2022,23 @@
     host.appendChild(lead);
 
     // how long a stretch the table shows, which columns, and the way back to today
-    function setSpan(next) { prefs.span = next; saveTrendPrefs(); renderTrends(); var pressed = $('tr-' + next); if (pressed) pressed.focus(); }
+    // the toggle sits low on the page, right above the table: keep it under the finger while the page is drawn again
+    function setSpan(next) {
+      var was = $('tr-' + span) ? $('tr-' + span).getBoundingClientRect().top : null;
+      prefs.span = next; saveTrendPrefs(); renderTrends();
+      var pressed = $('tr-' + next);
+      if (!pressed) return;
+      if (was !== null) $('main').scrollTop += pressed.getBoundingClientRect().top - was;
+      pressed.focus({ preventScroll: true });
+    }
     var todayButton = h('button', { class: 'chip-btn primary', type: 'button', id: 'tr-today', text: 'Today', onclick: function () {
       view.trends.start = null; view.trends.sel = null; view.trends.shown = null; renderTrends();
     } });
+    var spanToggle = h('div', { class: 'tr-span-row' }, h('div', { class: 'bm-where tr-span', role: 'radiogroup', 'aria-label': 'How much the table shows' },
+      [['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(function (s) {
+        return h('button', { type: 'button', role: 'radio', id: 'tr-' + s[0], 'aria-checked': String(span === s[0]), text: s[1], onclick: function () { if (span !== s[0]) setSpan(s[0]); } });
+      })));
     host.appendChild(h('div', { class: 'tr-tools' },
-      h('div', { class: 'bm-where tr-span', role: 'radiogroup', 'aria-label': 'How much the table shows' },
-        [['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(function (s) {
-          return h('button', { type: 'button', role: 'radio', id: 'tr-' + s[0], 'aria-checked': String(span === s[0]), text: s[1], onclick: function () { if (span !== s[0]) setSpan(s[0]); } });
-        })),
       todayButton,
       h('button', { class: 'chip-btn', type: 'button', id: 'tr-columns', text: 'Columns', onclick: openColumns })));
 
@@ -2050,22 +2059,22 @@
     var slider = h('input', { type: 'range', id: 'tr-slider', min: String(from), max: String(to), step: '1', value: String(selected), 'aria-label': 'Day on the chart' });
     slider.addEventListener('input', function () { select(snap(+slider.value)); });
     var readout = h('div', { class: 'tr-read', id: 'tr-read' });
-    function nudge(by) { select(snap(selected + by * (weekly ? 7 : 1))); }
+    function nudge(by) { select(snap(selected + by)); }
     var caption = (cols.indexOf('sunrise') >= 0 && cols.indexOf('sunset') >= 0 ? 'Shaded: daylight. ' : '') + 'Dashed line: the clocks change.' +
       (weekly ? '' : ' Blue band: the ' + span + ' in the table.');
     var card = h('section', { class: 'tr-card', 'aria-label': 'The year as a chart' },
       chart.node,
       h('p', { class: 'tr-caption', text: caption }),
       h('div', { class: 'tr-scrub' },
-        h('button', { class: 'tr-step', type: 'button', id: 'tr-prev', 'aria-label': weekly ? 'Week before' : 'Day before', onclick: function () { nudge(-1); } }, chevron(-1)),
+        h('button', { class: 'tr-step', type: 'button', id: 'tr-prev', 'aria-label': 'Day before', onclick: function () { nudge(-1); } }, chevron(-1)),
         slider,
-        h('button', { class: 'tr-step', type: 'button', id: 'tr-next', 'aria-label': weekly ? 'Week after' : 'Day after', onclick: function () { nudge(1); } }, chevron(1))),
+        h('button', { class: 'tr-step', type: 'button', id: 'tr-next', 'aria-label': 'Day after', onclick: function () { nudge(1); } }, chevron(1))),
       readout);
 
     // The lines under the slider keep one shape for every day of the year: the same rows in the same order, the date
-    // on a line of its own. Only their text changes as the slider moves, so nothing under them shifts. (Candle lighting
-    // belongs to the year view, where every day that can be picked is a Friday; a row that came and went with each
-    // Friday made everything below it jump once a week of sliding.)
+    // on a line of its own. Only their text changes as the slider moves, so nothing under them shifts. (In the year view
+    // candle lighting and Shabbat ends are always there, with a dash on days that are not Fridays; a row that came and
+    // went with each Friday made everything below it jump once a week of sliding.)
     var readDate = h('b'), readSub = h('span'), readName = weekly ? h('p', { class: 'tr-shabbat' }) : null, readCells = {}, readList = h('dl');
     // A name stays on one line whatever the value beside it: when both do not fit, the Hebrew in brackets drops out
     // (it wraps to a second line that is not shown), and only then is the English name shortened.
@@ -2085,7 +2094,7 @@
         // the one way from the chart to the table: asked for, it brings the picked day's week or month into the table
         var holds = chunkAt(selected);
         if (holds !== at) { at = holds; view.trends.shown = all[chunks[at][0]].ymd; drawTable(); }
-        var found = tableHost.querySelector('tr[data-i="' + selected + '"]');
+        var found = tableHost.querySelector('tr[data-i="' + (weekly ? fridayOf(selected) : selected) + '"]');
         if (found) found.scrollIntoView({ block: 'center', behavior: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       } }),
       h('button', { class: 'chip-btn', type: 'button', id: 'tr-open', text: 'All zmanim that day', onclick: function () {
@@ -2101,7 +2110,7 @@
       })(parts);
     }
     function drawReadout() {
-      var row = all[selected], info = E.dayInfo(row.ymd, inIsrael), change = changeOf(selected);
+      var row = all[selected], info = E.dayInfo(row.ymd, inIsrael), change = changeOf(selected, true);
       readDate.textContent = fullDate(row.ymd);
       readSub.textContent = info.text + (selected === todayIndex ? ' · Today' : '');
       if (weekly) {
@@ -2114,7 +2123,7 @@
         var extra = key === 'sunrise' ? degrees(row.azimuthRise) : key === 'sunset' ? degrees(row.azimuthSet) : key === 'midday' ? degrees(row.altitude) : '';
         fill(readCells[key], [timeNode(row.t[key], loc.tz), extra ? h('i', { text: extra }) : null]);
       });
-      fill(readCells.length, row.length === null ? '—' : [lengthText(row.length), change === null ? null : h('i', { text: changeText(change) + (weekly ? ' a week' : '') })]);
+      fill(readCells.length, row.length === null ? '—' : [lengthText(row.length), change === null ? null : h('i', { text: changeText(change) })]);
     }
     // The Today button shows once the table has left today's week or month, or another day is picked on the chart:
     // it puts both back. It keeps its place when hidden, so nothing beside it moves.
@@ -2252,6 +2261,7 @@
     var unit = weekly ? 'Three months' : span === 'week' ? 'The week' : 'The month';
     var rangeTitle = h('b', { id: 'tr-range', 'aria-live': 'polite' }), summary = h('p', { class: 'tr-sum', id: 'tr-sum' });
     var sheet = h('section', { class: 'tr-sheet', id: 'tr-sheet', 'aria-label': weekly ? 'Fridays, through the year' : span === 'week' ? 'A week, day by day' : 'A month, day by day' },
+      spanToggle,
       h('div', { class: 'tr-range' },
         h('button', { class: 'tr-step', type: 'button', id: 'tr-earlier', 'aria-label': unit + (weekly ? ' earlier' : ' before'), onclick: function () { step(-1); } }, chevron(-1)),
         rangeTitle,

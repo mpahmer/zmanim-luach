@@ -230,7 +230,7 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
 :root[data-theme="dark"] #view-trends{--tr-dawn:#A99BF5;--tr-tallis:#D9B95B;--tr-sunrise:#F2B33D;--tr-shema:#F58A4E;--tr-prayers:#EE7FAC;--tr-midday:#35C9AF;
   --tr-earliest_mincha:#6DB5F5;--tr-mincha:#9BCB52;--tr-plug_hamincha:#C792EA;--tr-sunset:#F26B6B;--tr-nightfall:#8FA6FF;--tr-band:rgba(242,179,61,.1)}
 .tr-lead b{color:var(--ink);font-weight:700;white-space:nowrap}
-.tr-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.tr-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin:0 0 12px}
 .tr-tools .bm-where{margin-top:0}
 .tr-card{background:var(--surface);border-radius:20px;box-shadow:var(--shadow);padding:10px 8px 12px}
 .tr-chart{display:block;width:100%;height:auto;touch-action:pan-y;-webkit-user-select:none;user-select:none;cursor:crosshair}
@@ -281,10 +281,10 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
 .tr-sheet{margin:14px -14px 0;background:var(--surface);box-shadow:var(--shadow)}
 .tr-rows{position:relative}
 .tr-more{display:flex;justify-content:center;padding:10px}
-.tr-span{grid-template-columns:repeat(3,1fr);flex:1 1 130px;max-width:230px}
+.tr-span-row{display:flex;justify-content:center;padding:14px 16px 2px}
+.tr-span{grid-template-columns:repeat(3,1fr);width:100%;max-width:330px;margin:0}
 .tr-span button{padding:6px 2px}
 .tr-tools .chip-btn{padding:7px 13px}
-.tr-tools #tr-today{margin-left:auto}
 .tr-tools .is-idle{visibility:hidden}
 @media (max-width:350px){.tr-tools{gap:6px}.tr-tools .chip-btn{padding:7px 10px}}
 #view-trends{overflow-anchor:none}
@@ -566,12 +566,12 @@ main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scro
   </div>
 </div>
 
-<script>window.ZL_BUILD = "003791d54b";</script>
+<script>window.ZL_BUILD = "f58da8db68";</script>
 <script src="vendor/kosher-zmanim.min.js"></script>
-<script src="js/opinions.js?v=003791d54b"></script>
-<script src="js/engine.js?v=003791d54b"></script>
-<script src="js/defaults.js?v=003791d54b"></script>
-<script src="js/app.js?v=003791d54b"></script>
+<script src="js/opinions.js?v=f58da8db68"></script>
+<script src="js/engine.js?v=f58da8db68"></script>
+<script src="js/defaults.js?v=f58da8db68"></script>
+<script src="js/app.js?v=f58da8db68"></script>
 <script>
 // Everything loaded as one version: forget any retries, and drop the retry mark from the address.
 try {
