@@ -44,6 +44,8 @@ There is also a standalone version in the repository `mpahmer/tonights-sky`. Its
 
 That copies the scripts, adapts the page and stamps. **It overwrites `sky/`**, so carry over anything that was changed only here first. When releasing the standalone version, raise the number in `CACHE` in its own `sw.js`.
 
+The tour used to have a read-aloud button. It was removed on purpose because the voice sounded bad, so do not add it back.
+
 To test a particular moment, add `?at=2026-12-27T20:00:00Z` to the address of `sky/index.html`.
 
 ## The copy inside Claude
@@ -62,4 +64,4 @@ The app also hides "use my location" where the browser does not allow it, as ins
 
 ## Not checked on a real device
 
-"Point at sky" (compass and tilt) and read-aloud were only tried with simulated input on a computer. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
+"Point at sky" (compass and tilt) was only tried with simulated input on a computer. The entries in `sky/guide.js` were written from general knowledge, so treat distances and ages as approximate.
