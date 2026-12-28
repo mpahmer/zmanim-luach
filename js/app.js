@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('d3a5633677');
+})('97d02c8780');
 /*
  * The pages: Today, Calendar, Any place, Bar mitzvah and Trends, plus the settings and opinion sheets.
  * Tonight's sky is a separate page (sky/) that this one shows in a frame and keeps told of the place.
@@ -577,7 +577,7 @@
         (E.sameYMD(ymd, today) ? ' is-today' : '') + (E.sameYMD(ymd, view.picked) ? ' is-picked' : '');
       var dots = h('span', { class: 'cal-dots' }, moonGlyph(info.day));
       if (info.roshChodesh) dots.appendChild(h('u', { class: 'moon' }));
-      if (info.holiday && !info.holy && !info.fast) dots.appendChild(h('u'));
+      if (info.holiday && !info.festival && !info.fast) dots.appendChild(h('u'));
       grid.appendChild(h('button', { class: cls, type: 'button',
         'aria-label': longDate(ymd) + ', ' + info.text + (info.names.length ? ', ' + info.names.join(', ') : ''),
         'aria-pressed': E.sameYMD(ymd, view.picked) ? 'true' : 'false',

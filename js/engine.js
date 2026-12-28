@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('d3a5633677');
+})('97d02c8780');
 /*
  * Zmanim for one day at one place. No page code here, so it also runs under Node for checks.
  *
@@ -488,13 +488,14 @@
     var roshChodesh = j.isRoshChodesh();
     if (roshChodesh) names.push('Rosh Chodesh ' + (j.getJewishDayOfMonth() === 30 ? nextMonthName(j) : monthName(j)));
     var omer = j.getDayOfOmer();
+    var festival = isFestival(index) || index === JC.YOM_KIPPUR;
     return {
       year: j.getJewishYear(), month: j.getJewishMonth(), day: j.getJewishDayOfMonth(),
       monthName: monthName(j), text: j.getJewishDayOfMonth() + ' ' + monthName(j) + ' ' + j.getJewishYear(),
       hebrew: hebrewFormatter.format(j), hebrewDay: hebrewNumber(j.getJewishDayOfMonth()),
       index: index, holiday: holiday, chanukah: chanukah, roshChodesh: roshChodesh,
       parsha: parsha, special: special, names: names, omer: omer > 0 ? omer : 0,
-      holy: dayOfWeek === SATURDAY || isFestival(index) || index === JC.YOM_KIPPUR,
+      festival: festival, holy: dayOfWeek === SATURDAY || festival,
       fast: FASTS.indexOf(index) >= 0, dayOfWeek: dayOfWeek
     };
   }
