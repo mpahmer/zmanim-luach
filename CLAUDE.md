@@ -47,6 +47,8 @@ This folder is the only home of the sky: change it here. It began as a separate 
 
 The tour used to have a read-aloud button. It was removed on purpose because the voice sounded bad, so do not add it back.
 
+"Through the year" shows every day at one clock time, chosen by the person (`state.yearMin`, 10 PM to begin with, saved as `sky.yearTime`). The date is the calendar date, so 5 AM on 29 Dec is that morning, not the end of that night. When the clocks change, the sky jumps by an hour's turn, as it really does at that clock time.
+
 To test a particular moment, add `?at=2026-12-27T20:00:00Z` to the address of `sky/index.html`.
 
 ## The copy inside Claude

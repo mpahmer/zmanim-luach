@@ -9,7 +9,7 @@
     sessionStorage.setItem('zl-heal', String(tries + 1));
     location.replace(location.pathname + '?r=' + Date.now() + location.hash);
   } catch (e) { /* no session storage: carry on with what loaded */ }
-})('97d02c8780');
+})('6ef81571aa');
 /*
  * The printable molad calendar: one side of one page, for one Hebrew year (upright) or five (sideways).
  * It writes the PDF itself, with the lettering from pdf-fonts.js inside it, so it works offline and prints sharply.
