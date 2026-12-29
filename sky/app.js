@@ -23,7 +23,7 @@
 
   const state = {
     loc: { name: 'Jerusalem', lat: 31.778, lon: 35.235, tz: 'Asia/Jerusalem' },
-    day: null, night: null, plan: null, t: 0, live: false, playing: false, mode: 'night', anchor: null,
+    day: null, night: null, plan: null, t: 0, live: false, playing: false, mode: 'night', anchor: null, yearMin: 22 * 60,
     cam: { az: 180, alt: 38, fov: 110, roll: 0 },
     layers: { lines: true, names: true, mw: true, red: false },
     tour: false, stop: -1, sel: null, compass: false, h12: false
@@ -46,6 +46,10 @@
   function parts(ms) { const o = {}; for (const p of fParts.formatToParts(ms)) if (p.type !== 'literal') o[p.type] = +p.value; return o; }
   function tzOffset(ms) { const p = parts(ms); return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second) - Math.floor(ms / 1000) * 1000; }
   function localNoon(d) { const g = Date.UTC(d.y, d.m - 1, d.d, 12); return g - tzOffset(g); }
+  function clockTime(d, min) { // the moment the clock shows `min` minutes past midnight on day d
+    const g = Date.UTC(d.y, d.m - 1, d.d, 0, min), off = tzOffset(g - tzOffset(g)), check = tzOffset(g - off);   // asked again near the answer, for the days the clocks change
+    return g - Math.min(off, check);                         // a time the clocks skip over is shown an hour later, still on day d
+  }
   function dayOf(ms) { const p = parts(ms); return { y: p.year, m: p.month, d: p.day }; }
   function shiftDay(d, n) { const x = new Date(Date.UTC(d.y, d.m - 1, d.d + n)); return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate() }; }
   const sameDay = (a, b) => a && b && a.y === b.y && a.m === b.m && a.d === b.d;
@@ -389,7 +393,7 @@
       updateAim();
     }
     ctx.textAlign = 'left';
-    const word = state.mode === 'year' ? `${hm(state.t)} · ${skyWord()}` : skyWord();
+    const word = skyWord();
     if ($('phase').textContent !== word) $('phase').textContent = word;
   }
   const setSpacing = v => { if ('letterSpacing' in ctx) ctx.letterSpacing = v; };
@@ -438,7 +442,7 @@
     request();
   }
 
-  /* ---------- time controls: through one night, or night by night through a year ---------- */
+  /* ---------- time controls: through one night, or day by day through a year at one time of day ---------- */
   const sliderMin = () => state.night.sunset - 40 * MIN, sliderMax = () => state.night.sunrise + 40 * MIN;
   const nightStart = n => (n.dusk || n.sunset + 50 * MIN) + 20 * MIN;            // same moment the tour opens at
   const dayDiff = (a, b) => Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86400000);
@@ -457,7 +461,7 @@
     if (!cur) return '';
     const s = cur.b.sun.alt;
     if (s > -0.8) return 'Daylight';
-    if (s > -12) return state.t < state.night.mid ? 'Dusk' : 'Dawn';
+    if (s > -12) return cur.b.sun.h[1] < 0 ? 'Dusk' : 'Dawn';               // the Sun is below the west or the east
     return cur.b.moon.alt > 2 && cur.b.moon.lit > 0.25 ? 'Moonlit night' : 'Dark sky';
   }
   function syncClock() {
@@ -466,6 +470,11 @@
     if (!(glide && glide.drag) && chaseT == null) s.value = year ? dayDiff(state.day, state.anchor) : Math.round((clamp(state.t, sliderMin(), sliderMax()) - sliderMin()) / MIN);
     $('nowBtn').setAttribute('aria-pressed', !year && state.live);
     $('playBtn').setAttribute('aria-pressed', state.playing);
+    if (year) {
+      const m = state.yearMin, value = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      $('yearTimeLabel').textContent = hm(yearTime(state.day));
+      if ($('yearTimePick').value !== value) $('yearTimePick').value = value;
+    }
     $('playIcon').setAttribute('d', state.playing ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5v14l11-7z');
   }
   function renderSlider() {
@@ -481,7 +490,7 @@
         }
       }
       s.style.setProperty('--track', `linear-gradient(90deg,${stops.join(',')})`);
-      s.setAttribute('aria-label', 'Night of the year'); $('playBtn').setAttribute('aria-label', 'Play through the year');
+      s.setAttribute('aria-label', 'Day of the year'); $('playBtn').setAttribute('aria-label', 'Play through the year');
     } else {
       const n = state.night, span = sliderMax() - sliderMin(); s.max = Math.round(span / MIN);
       const pct = t => (clamp((t - sliderMin()) / span, 0, 1) * 100).toFixed(1) + '%';
@@ -491,18 +500,21 @@
       for (; t <= sliderMax(); t += HOUR) { const h = parts(t).hour % 24; if (h % 3 === 0) tick((t - sliderMin()) / span, state.h12 ? (h % 12 || 12) + (h < 12 ? 'a' : 'p') : String(h).padStart(2, '0')); }
       s.setAttribute('aria-label', 'Time of night'); $('playBtn').setAttribute('aria-label', 'Play through the night');
     }
+    $('everyday').hidden = !year; document.body.classList.toggle('yearly', year);
     $('modeNight').setAttribute('aria-pressed', !year); $('modeYear').setAttribute('aria-pressed', year);
     $('nowBtn').textContent = year ? 'Tonight' : 'Now';
   }
   /* keep: falsy = open on this evening (or right now, if it is tonight and already dark);
-     'offset' = the same length of time after sunset as before; true = leave the clock alone. */
+     'offset' = the same length of time after sunset as before; true = leave the clock alone.
+     Through the year, the time is always the one chosen for every day. */
   function setDay(day, keep) {
     const { lat, lon } = state.loc, off = state.night ? state.t - state.night.sunset : 0, anchor0 = state.anchor;
     glide = null; chaseT = null;
     state.day = day; state.night = A.night(localNoon(day), lat, lon); state.plan = null;
     const n = state.night, tonight = tonightDay(), isTonight = sameDay(day, tonight), fromTonight = dayDiff(day, tonight);
     tonightSeen = tonight;
-    if (keep === 'offset') { state.t = clamp(n.sunset + off, sliderMin(), sliderMax()); state.live = false; }
+    if (state.mode === 'year') { state.t = yearTime(day); state.live = false; }
+    else if (keep === 'offset') { state.t = clamp(n.sunset + off, sliderMin(), sliderMax()); state.live = false; }
     else if (!keep) {
       const now = nowMs();
       if (isTonight && now >= n.sunset + 25 * MIN && now <= n.sunrise - 25 * MIN) { state.t = now; state.live = true; }
@@ -522,7 +534,8 @@
     schedulePlan();
   }
 
-  /* Gliding from night to night. Each night is shown the same length of time after its sunset. Between two
+  /* Gliding from day to day. Through the year, each day is shown at the time chosen for every day; otherwise each
+     night is shown the same length of time after its sunset (glide.off, null through the year). Between two
      nights the positions of the Moon and planets follow the real time in between, while the turn of the sky
      is blended from one evening to the next, so the stars drift about a degree a day instead of wheeling
      through a whole rotation. */
@@ -532,7 +545,8 @@
     if (!n) { n = A.night(localNoon(shiftDay(state.anchor, i)), state.loc.lat, state.loc.lon); nightCache.set(i, n); }
     return n;
   }
-  const timeAt = (i, off) => { const n = nightAt(i); return clamp(n.sunset + off, n.sunset - 40 * MIN, n.sunrise + 40 * MIN); };
+  const yearTime = day => clockTime(day, state.yearMin);
+  const timeAt = (i, off) => { if (off == null) return yearTime(shiftDay(state.anchor, i)); const n = nightAt(i); return clamp(n.sunset + off, n.sunset - 40 * MIN, n.sunrise + 40 * MIN); };
   function glideFrame() {
     const i = Math.floor(glide.pos), f = glide.pos - i;
     if (f < 1e-6 || i >= YEAR) return null;
@@ -540,8 +554,9 @@
     return { t: lerp(ta, tb, f), lst: A.mod(la + (A.mod(lb - la + 180, 360) - 180) * f, 360) };
   }
   function glideTo(target, drag) {
-    const idx = dayDiff(state.day, state.anchor); chaseT = null; anim = null;
-    if (!glide) glide = { pos: idx, target: idx, off: state.t - state.night.sunset };
+    const idx = dayDiff(state.day, state.anchor), year = state.mode === 'year'; chaseT = null; anim = null;
+    if (year) state.t = yearTime(state.day);
+    if (!glide) glide = { pos: idx, target: idx, off: year ? null : state.t - state.night.sunset };
     glide.target = clamp(target, 0, YEAR); glide.drag = !!drag; request();
   }
   function stepGlide(dt) {
@@ -557,7 +572,26 @@
     if (!state.playing && g.pos === g.target && g.pos === Math.round(g.pos)) glide = null; else request();
     syncClock();
   }
-  function setMode(mode) { state.mode = mode; state.playing = false; glide = null; chaseT = null; renderSlider(); syncClock(); requestAnimationFrame(() => { measureInsets(); request(); }); }
+  function setMode(mode) {
+    const was = state.mode, tall = $('dock').offsetHeight; state.mode = mode; state.playing = false; glide = null; chaseT = null; anim = null;
+    if (mode === 'year') { state.t = yearTime(state.day); state.live = false; }
+    else if (was === 'year') {                               // back to one night: right now if it is tonight, or else the same time on that night
+      if (sameDay(state.day, tonightDay())) setDay(state.day);
+      else state.t = [state.day, shiftDay(state.day, 1)].map(yearTime).find(t => t >= sliderMin() && t <= sliderMax()) || nightStart(state.night);
+    }
+    renderSlider(); syncClock();
+    const grew = $('dock').offsetHeight - tall;              // the panel is taller through the year: lift the horizon with it, so N, E, S and W stay in sight
+    if (grew && !state.compass) state.cam.alt = clamp(2 * Math.atan(Math.tan(state.cam.alt * RAD / 2) - 0.65 * grew / S) * DEG, 3, 89.5);
+    requestAnimationFrame(() => { measureInsets(); request(); });
+  }
+  function toYearTime() { // ease to the chosen time; a big change is shown at once, not wheeled through
+    const t = yearTime(state.day);
+    if (glide || reduceMotion || Math.abs(t - state.t) > 6 * HOUR) { state.t = t; chaseT = null; } else chaseT = t;
+  }
+  function setYearTime(min) {
+    state.yearMin = A.mod(min, 1440); store.set('sky.yearTime', state.yearMin); anim = null;
+    toYearTime(); syncClock(); request();
+  }
   function setLoc(loc, keep) {
     if (typeof loc.h12 === 'boolean') state.h12 = loc.h12;
     state.loc = loc; setTz(); document.body.classList.toggle('h12', state.h12);
@@ -589,6 +623,9 @@
   });
   $('modeNight').addEventListener('click', () => setMode('night'));
   $('modeYear').addEventListener('click', () => setMode('year'));
+  $('earlier').addEventListener('click', () => setYearTime((Math.ceil(state.yearMin / 30) - 1) * 30));
+  $('later').addEventListener('click', () => setYearTime((Math.floor(state.yearMin / 30) + 1) * 30));
+  $('yearTimePick').addEventListener('input', e => { const m = /^(\d\d):(\d\d)/.exec(e.target.value); if (m) setYearTime(m[1] * 60 + +m[2]); });
   const stepDay = n => {
     if (state.tour) endTour(); state.playing = false;
     const to = (glide ? glide.target : dayDiff(state.day, state.anchor)) + n;
@@ -610,7 +647,7 @@
   }
   setInterval(keepUp, 20000);
   document.addEventListener('visibilitychange', keepUp);
-  function putAway() { away = true; stopCompass(); listenOrient(false); state.playing = false; if (state.day) syncClock(); }
+  function putAway() { away = true; stopCompass(); listenOrient(false); state.playing = false; if (glide) glide.target = Math.round(glide.pos); if (state.day) syncClock(); }
   function bringBack() { away = false; if (heedOrient) listenOrient(true); keepUp(); request(); }
 
   /* ---------- tour ---------- */
@@ -628,7 +665,7 @@
     sheet.hidden = !on; dock.hidden = on; requestAnimationFrame(() => { measureInsets(); request(); });
   }
   function startTour(at) { glide = null; chaseT = null; state.tour = true; state.sel = null; state.live = false; state.playing = false; goStop(at || 0); }
-  function endTour() { anim = null; state.tour = false; state.stop = -1; showSheet(false); syncClock(); request(); }
+  function endTour() { anim = null; state.tour = false; state.stop = -1; if (state.mode === 'year') toYearTime(); showSheet(false); syncClock(); request(); }
   function goStop(i) {
     const stops = plan().stops; i = clamp(i, 0, stops.length - 1);
     state.stop = i; const s = stops[i];
@@ -912,6 +949,7 @@
     if (loc) { state.loc = loc; if (typeof loc.h12 === 'boolean') state.h12 = loc.h12; }
     document.body.classList.toggle('h12', state.h12);
     Object.assign(state.layers, store.get('sky.layers') || {}, saved.layers || {});
+    const min = store.get('sky.yearTime'); if (Number.isInteger(min) && min >= 0 && min < 1440) state.yearMin = min;
     setTz();
     resize(); applyLayers();
     if (saved.mode === 'year') state.mode = 'year';
